@@ -208,7 +208,7 @@ export function agentCaptions(
 		if (span.endMs <= span.startMs)
 			return { error: "Caption is too short for this clip speed." };
 		const id = "caption-" + crypto.randomUUID();
-		cues.push({ id, text, ...span });
+		cues.push({ id, text, source: "manual", ...span });
 		added.push(id);
 	}
 	flushSync(() => {

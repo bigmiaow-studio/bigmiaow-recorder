@@ -3,6 +3,7 @@ import { flattenCaptionWords } from "./captionLayout";
 import {
 	canSplitCue,
 	compatibleCaptionTracks,
+	createCaptionCue,
 	deleteCue,
 	mergeCues,
 	retimeCue,
@@ -210,5 +211,59 @@ describe("alternate caption tracks", () => {
 		);
 		expect(compatibleCaptionTracks(cue, makeCues()[1])).toBe(false);
 		expect(compatibleCaptionTracks(cue, { ...cue, id: "next" })).toBe(true);
+	});
+});
+
+describe("captionOps cue source provenance", () => {
+	it("tags created cues as manual and preserves source on retime and split", () => {
+		const manual = createCaptionCue({ startMs: 0, endMs: 1_000, text: "one two" });
+		expect(manual.source).toBe("manual");
+
+		const retimed = retimeCue([manual], manual.id, { startMs: 100, endMs: 1_200 });
+		expect(retimed[0].source).toBe("manual");
+
+		const split = splitCue(retimed, manual.id, 600);
+		expect(split).toHaveLength(2);
+		expect(split[0].source).toBe("manual");
+		expect(split[1].source).toBe("manual");
+
+		const asr: CaptionCue = { ...makeCues()[0], source: "asr" };
+		const asrSplit = splitCue([asr], asr.id, 1_000);
+		expect(asrSplit[0].source).toBe("asr");
+		expect(asrSplit[1].source).toBe("asr");
+	});
+
+	it("keeps merged source as asr only when both operands resolve to asr", () => {
+		const [left, right] = makeCues();
+		expect(
+			mergeCues(
+				[
+					{ ...left, source: "asr" },
+					{ ...right, source: "asr" },
+				],
+				"a",
+				"b",
+			)[0].source,
+		).toBe("asr");
+		expect(
+			mergeCues(
+				[
+					{ ...left, source: "asr" },
+					{ ...right, source: "manual" },
+				],
+				"a",
+				"b",
+			)[0].source,
+		).toBe("manual");
+		expect(
+			mergeCues(
+				[
+					{ ...left, source: "manual" },
+					{ ...right, source: "asr" },
+				],
+				"a",
+				"b",
+			)[0].source,
+		).toBe("manual");
 	});
 });

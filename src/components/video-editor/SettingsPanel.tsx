@@ -16,7 +16,6 @@ import { AppSettings, appSettingsKeys as appSettingsKeysForView } from "./settin
 import { AudioSettings, audioSettingsKeys } from "./settings/AudioSettings";
 import { BackgroundDetails, backgroundDetailsKeys } from "./settings/BackgroundDetails";
 import { BackgroundSettings } from "./settings/BackgroundSettings";
-import { CaptionItemSettings, captionItemSettingsKeys } from "./settings/CaptionItemSettings";
 import { ClipSettings, clipSettingsKeys } from "./settings/ClipSettings";
 import { CropSettings, cropSettingsKeys } from "./settings/CropSettings";
 import {
@@ -230,16 +229,6 @@ export function SettingsPanel(input: SettingsPanelProps) {
 			case "audio":
 				return <AudioSettings {...pickSettingsProps(props, audioSettingsKeys)} />;
 			case "caption":
-				return (
-					<CaptionItemSettings {...pickSettingsProps(props, captionItemSettingsKeys)} />
-				);
-			case "cursor":
-				return (
-					<CursorSettings
-						{...pickSettingsProps(props, cursorSettingsKeysForView)}
-						cursor={cursor}
-					/>
-				);
 			case "captions":
 				return (
 					<CaptionGenerationSettings
@@ -258,6 +247,13 @@ export function SettingsPanel(input: SettingsPanelProps) {
 						onGenerateAutoCaptions={onGenerateAutoCaptions}
 						onClearAutoCaptions={onClearAutoCaptions}
 						onDeleteWhisperSmallModel={onDeleteWhisperSmallModel}
+					/>
+				);
+			case "cursor":
+				return (
+					<CursorSettings
+						{...pickSettingsProps(props, cursorSettingsKeysForView)}
+						cursor={cursor}
 					/>
 				);
 			case "webcam":

@@ -987,8 +987,22 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		engine?: "parakeet" | "whisper";
 		parakeetModelPath?: string;
 		language?: string;
+		prompt?: string;
 	}) => {
 		return invokeWithDiagnostics("generate-auto-captions", options);
+	},
+	postProcessCaptions: (request: {
+		mode: "proofread" | "translate";
+		targetLanguage?: string;
+		cues: Array<{ id: string; text: string }>;
+		config: {
+			baseUrl: string;
+			apiKey: string;
+			model: string;
+			glossary?: string;
+		};
+	}) => {
+		return ipcRenderer.invoke("post-process-captions", request);
 	},
 	prepareCheckpointMedia: (media: RecordingSessionData) =>
 		ipcRenderer.invoke("prepare-checkpoint-media", media),

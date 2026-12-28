@@ -1,3 +1,4 @@
+import { Card } from "@heroui/react";
 import { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorAnnouncementBanner } from "@/components/announcements/EditorAnnouncementBanner";
 import { OnboardingController } from "@/components/auth/OnboardingController";
@@ -7,11 +8,13 @@ import { useBilling } from "@/components/billing/BillingProvider";
 import { PricingModal } from "@/components/billing/PricingModal";
 import { AccountProfileContext } from "@/components/ui/account-avatar";
 import { Button } from "@/components/ui/button";
+import { X } from "@/components/ui/icons";
 import { LoadingTransition } from "@/components/ui/loading-transition";
 import { Toaster } from "@/components/ui/toast";
 import type { useI18n } from "@/contexts/I18nContext";
 import { getStartupView } from "@/lib/startupView";
 import { RECORDING_DRAG_TYPE } from "@/types/recordingLibrary";
+import { CaptionTranscriptList } from "../CaptionTranscriptList";
 import { getProjectShareRevision } from "../cloud/projectShareLinks";
 import { DashboardSettingsContext } from "../dashboard/DashboardSettings";
 import { HomeLoadingSkeleton } from "../dashboard/HomeLoadingSkeleton";
@@ -36,7 +39,7 @@ import type { useEditorUiState } from "../state/useEditorUiState";
 import type { useProjectState } from "../state/useProjectState";
 import type { useTimelineState } from "../state/useTimelineState";
 import { AutoZoomNudgeContext, useAutoZoomNudge } from "../timeline/useAutoZoomNudge";
-import type { EditorEffectSection } from "../types";
+import { type EditorEffectSection, mapTimelineTimeToSourceTime } from "../types";
 import { AppSettingsDialog } from "./AppSettingsDialog";
 import { EditorDialogs } from "./EditorDialogs";
 import { EditorHeader } from "./EditorHeader";
@@ -343,6 +346,44 @@ export function EditorShell(props: Props) {
 		[],
 	);
 
+	const [rightTranscriptOpen, setRightTranscriptOpen] = useState(
+		() => timeline.autoCaptions.length > 0,
+	);
+	const previousCaptionCountRef = useRef(timeline.autoCaptions.length);
+	const manuallyOpenedEmptyRef = useRef(false);
+	useEffect(() => {
+		const prev = previousCaptionCountRef.current;
+		const next = timeline.autoCaptions.length;
+		if (prev === 0 && next > 0) {
+			manuallyOpenedEmptyRef.current = false;
+			setRightTranscriptOpen(true);
+		} else if (prev > 0 && next === 0 && !manuallyOpenedEmptyRef.current) {
+			setRightTranscriptOpen(false);
+		}
+		previousCaptionCountRef.current = next;
+	}, [timeline.autoCaptions.length]);
+	useEffect(() => {
+		if (timeline.selectedCaptionId) {
+			setRightTranscriptOpen(true);
+		}
+	}, [timeline.selectedCaptionId]);
+	const handleToggleTranscript = useCallback(() => {
+		setRightTranscriptOpen((open) => {
+			if (open) {
+				manuallyOpenedEmptyRef.current = false;
+				return false;
+			}
+			manuallyOpenedEmptyRef.current = timeline.autoCaptions.length === 0;
+			return true;
+		});
+	}, [timeline.autoCaptions.length]);
+	const handleCloseTranscript = useCallback(() => {
+		manuallyOpenedEmptyRef.current = false;
+		setRightTranscriptOpen(false);
+	}, []);
+	const transcriptCurrentTimeMs = rightTranscriptOpen
+		? mapTimelineTimeToSourceTime(ui.currentTime * 1000, timeline.clipRegions)
+		: 0;
 	const projectShareRevision = useMemo(
 		() => getProjectShareRevision(lifecycle.currentProjectSnapshot),
 		[lifecycle.currentProjectSnapshot],
@@ -521,6 +562,9 @@ export function EditorShell(props: Props) {
 						exportDimensions={exportDimensions}
 						exportStatus={exportStatus}
 						hasCaptionsForSidecar={hasCaptionsForSidecar}
+						transcriptOpen={rightTranscriptOpen}
+						captionCount={timeline.autoCaptions.length}
+						onToggleTranscript={handleToggleTranscript}
 						nvidiaCudaExportAvailable={nvidiaCudaExportAvailable}
 						experimentalNvidiaCudaExport={experimentalNvidiaCudaExport}
 						setExperimentalNvidiaCudaExport={setExperimentalNvidiaCudaExport}
@@ -592,7 +636,7 @@ export function EditorShell(props: Props) {
 								void library.addToTimeline(paths, index);
 						}}
 					>
-						<div className="editor-workspace relative z-10 grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)_auto] pt-3">
+						<div className="editor-workspace relative z-10 grid min-h-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)_auto] pt-3">
 							<EditorSidebar
 								presets={presets}
 								panelContent={
@@ -667,6 +711,75 @@ export function EditorShell(props: Props) {
 								setIsPlaying={ui.setIsPlaying}
 								setError={handlePreviewError}
 							/>
+							{rightTranscriptOpen && (
+								<aside
+									aria-label="字幕列表"
+									className="col-start-3 row-start-1 flex w-[340px] min-h-0 flex-col pr-3 [--text-sm:0.8125rem] [--text-base:0.8125rem]"
+								>
+									<Card className="app-frame-surface min-h-0 flex-1 gap-0 overflow-hidden rounded-3xl bg-surface p-0 shadow-sm">
+										<header className="flex min-h-14 shrink-0 items-center justify-between gap-2 px-5 py-3">
+											<Card.Title className="text-[14px]">
+												字幕列表 ({timeline.autoCaptions.length})
+											</Card.Title>
+											<Button
+												type="button"
+												variant="ghost"
+												size="icon"
+												aria-label="关闭字幕列表"
+												onClick={handleCloseTranscript}
+												className="h-8 w-8"
+											>
+												<X className="size-4" />
+											</Button>
+										</header>
+										<div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-4 pb-5">
+											<CaptionTranscriptList
+												cues={timeline.autoCaptions}
+												selectedCaptionId={timeline.selectedCaptionId}
+												currentTimeMs={transcriptCurrentTimeMs}
+												isPlaying={ui.isPlaying}
+												canUndo={history.canUndo}
+												onSelectCaption={
+													captionCommands.handleSelectCaption
+												}
+												onBeginCaptionEdit={
+													captionCommands.handleBeginCaptionEdit
+												}
+												onCaptionTextEdit={
+													captionCommands.handleCaptionTextEdit
+												}
+												onCaptionRetime={
+													captionCommands.handleCaptionRetime
+												}
+												onCaptionSplit={captionCommands.handleCaptionSplit}
+												onCaptionMerge={captionCommands.handleCaptionMerge}
+												onCaptionDelete={
+													captionCommands.handleCaptionDelete
+												}
+												onCaptionCutVideo={
+													captionCommands.handleCaptionCutVideo
+												}
+												onCaptionSwitchTrack={
+													captionCommands.handleCaptionSwitchTrack
+												}
+												onCaptionApplyProofread={
+													captionCommands.handleCaptionApplyProofread
+												}
+												onCaptionApplyTranslation={
+													captionCommands.handleCaptionApplyTranslation
+												}
+												onCaptionAddAtCurrentTime={
+													captionCommands.handleCaptionAddAtCurrentTime
+												}
+												onUndo={history.handleUndo}
+												onOpenSettingsTab={() =>
+													selectInspectorSection("captions")
+												}
+											/>
+										</div>
+									</Card>
+								</aside>
+							)}
 						</div>
 						<AutoZoomNudgeContext.Provider value={shouldNudgeAutoZooms}>
 							<EditorTimelinePanel

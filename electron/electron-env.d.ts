@@ -959,10 +959,26 @@ interface Window {
 			engine?: "parakeet" | "whisper";
 			parakeetModelPath?: string;
 			language?: string;
+			prompt?: string;
 		}) => Promise<{
 			success: boolean;
 			cues?: AutoCaptionCue[];
 			message?: string;
+			error?: string;
+		}>;
+		postProcessCaptions: (request: {
+			mode: "proofread" | "translate";
+			targetLanguage?: string;
+			cues: Array<{ id: string; text: string }>;
+			config: {
+				baseUrl: string;
+				apiKey: string;
+				model: string;
+				glossary?: string;
+			};
+		}) => Promise<{
+			success: boolean;
+			items?: Array<{ id: string; text: string }>;
 			error?: string;
 		}>;
 		prepareCheckpointMedia: (media: {

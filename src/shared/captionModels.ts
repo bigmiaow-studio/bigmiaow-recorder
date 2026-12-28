@@ -23,6 +23,14 @@ export const CAPTION_MODELS = [
 		languageDescription: "Multilingual · 99 languages",
 		wordTimestamps: true,
 	},
+	{
+		id: "whisper-large-v3-turbo",
+		label: "Whisper Large v3 Turbo (中文推荐)",
+		engine: "whisper",
+		downloadBytes: 874188075,
+		languageDescription: "Multilingual · 99 languages · High accuracy",
+		wordTimestamps: true,
+	},
 ] as const;
 
 export type CaptionModelId = (typeof CAPTION_MODELS)[number]["id"];

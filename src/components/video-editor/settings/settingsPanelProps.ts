@@ -1,5 +1,6 @@
 import type { User } from "@supabase/supabase-js";
 import type { CaptionRetimeSpan } from "@/components/video-editor/captionOps";
+import type { CaptionCutSelection } from "@/components/video-editor/captionVideoCut";
 import type {
 	AnnotationRegion,
 	AnnotationType,
@@ -173,12 +174,26 @@ export interface SettingsPanelProps {
 	onDeleteWhisperSmallModel?: () => void;
 	captionCurrentTimeMs?: number;
 	selectedCaptionId?: string | null;
+	onSelectCaption?: (id: string | null) => void;
 	onBeginCaptionEdit?: (id: string) => void;
 	onCaptionTextEdit?: (id: string, text: string) => void;
 	onCaptionRetime?: (id: string, span: CaptionRetimeSpan) => void;
 	onCaptionSplit?: (id: string, atMs: number) => void;
 	onCaptionMerge?: (idA: string, idB: string) => void;
 	onCaptionDelete?: (id: string) => void;
+	onCaptionCutVideo?: (cueId: string, selection: CaptionCutSelection) => boolean;
+	onCaptionSwitchTrack?: (language: string) => void;
+	onCaptionApplyProofread?: (items: Array<{ id: string; text: string }>) => void;
+	onCaptionApplyTranslation?: (
+		targetLanguage: string,
+		items: Array<{ id: string; text: string }>,
+	) => void;
+	onCaptionAddAtCurrentTime?: () => void;
+	canUndo?: boolean;
+	canRedo?: boolean;
+	onUndo?: () => void;
+	onRedo?: () => void;
+	isPlaying?: boolean;
 	nativeCaptureUnavailableSession?: boolean;
 	onOpenNativeCaptureUnavailableModal?: () => void;
 }

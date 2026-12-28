@@ -96,6 +96,7 @@ export interface AutoCaptionGenerationOptions {
 	whisperExecutablePath?: string;
 	whisperModelPath?: string;
 	language?: string;
+	prompt?: string;
 }
 
 async function executeWhisper(whisperExecutablePath: string, args: string[], timeout: number) {
@@ -357,6 +358,11 @@ async function generateCaptionsForSource(
 		} else {
 			const language =
 				options.language && options.language.trim() ? options.language.trim() : "auto";
+			const effectivePrompt =
+				options.prompt?.trim() ||
+				(language.toLowerCase().startsWith("zh")
+					? "以下是普通话的句子，使用简体中文和标准标点。"
+					: "");
 			const whisperBaseArgs = [
 				"-m",
 				whisperModelPath!,
@@ -367,6 +373,7 @@ async function generateCaptionsForSource(
 				outputBase,
 				"-l",
 				language,
+				...(effectivePrompt ? ["--prompt", effectivePrompt] : []),
 				"-np",
 				// Do not carry a hallucinated phrase through later decoding windows.
 				"-mc",
@@ -428,7 +435,7 @@ async function generateCaptionsForSource(
 		}
 
 		return {
-			cues: cuesToReturn,
+			cues: cuesToReturn.map((cue) => ({ ...cue, source: "asr" as const })),
 			audioSourceLabel: audioSource.label,
 		};
 	} finally {
@@ -478,7 +485,7 @@ export async function generateAutoCaptionsFromVideo(options: AutoCaptionGenerati
 		cues: mergeCaptionSources(
 			micCues instanceof Error ? [] : micCues,
 			systemCues instanceof Error ? [] : systemCues,
-		),
+		).map((cue) => ({ ...cue, source: "asr" as const })),
 		audioSourceLabel: "microphone and system audio",
 	};
 }

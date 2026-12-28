@@ -29,6 +29,11 @@ export const WHISPER_CAPTION_FILES = {
 		size: 487601967,
 		sha256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
 	},
+	"whisper-large-v3-turbo": {
+		name: "ggml-large-v3-turbo-q8_0.bin",
+		size: 874188075,
+		sha256: "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1",
+	},
 } as const;
 type WhisperId = keyof typeof WHISPER_CAPTION_FILES;
 type VerifiedFile = { size: number; sha256: string };

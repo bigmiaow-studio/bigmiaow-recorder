@@ -54,7 +54,7 @@ it("maps new cues into source time, drops changed word timing and applies preset
 	});
 	expect(input.t.setAutoCaptions).toHaveBeenCalledWith([
 		{ id: "a", startMs: 3000, endMs: 4000, text: "hello" },
-		{ id: expect.any(String), text: "there", startMs: 4000, endMs: 4500 },
+		{ id: expect.any(String), text: "there", source: "manual", startMs: 4000, endMs: 4500 },
 	]);
 	expect(input.t.setAutoCaptionSettings).toHaveBeenCalledWith(
 		expect.objectContaining({
