@@ -4,7 +4,12 @@ import {
 	normalizeCaptionWords,
 } from "./captionEditing";
 import { rescaleWordsIntoSpan, retimedAlternates, variants } from "./captionTracks";
-import type { CaptionCue, CaptionCueWord } from "./types";
+import {
+	type CaptionCue,
+	type CaptionCueSource,
+	type CaptionCueWord,
+	resolveCaptionCueSource,
+} from "./types";
 
 export interface CaptionRetimeSpan {
 	startMs: number;
@@ -34,6 +39,7 @@ export function createCaptionCue(params: {
 	const startMs = Math.round(params.startMs);
 	return {
 		id: createCaptionCueId(),
+		source: "manual",
 		startMs,
 		// Preserve the minimum-duration invariant (endMs > startMs) for every caller.
 		endMs: Math.max(startMs + 1, Math.round(params.endMs)),
@@ -79,6 +85,7 @@ export function retimeCue(cues: CaptionCue[], id: string, span: CaptionRetimeSpa
 
 	const nextCueValue: CaptionCue = {
 		...retimedAlternates(cue, newStartMs, newEndMs),
+		...(cue.source ? { source: cue.source } : {}),
 		id: cue.id,
 		startMs: newStartMs,
 		endMs: newEndMs,
@@ -143,6 +150,7 @@ export function splitCue(cues: CaptionCue[], id: string, atMs: number): CaptionC
 
 	const leftCue: CaptionCue = {
 		id: cue.id,
+		...(cue.source ? { source: cue.source } : {}),
 		startMs: cue.startMs,
 		endMs: leftWords[leftWords.length - 1].endMs,
 		text: captionWordsToText(leftWords),
@@ -150,6 +158,7 @@ export function splitCue(cues: CaptionCue[], id: string, atMs: number): CaptionC
 	};
 	const rightCue: CaptionCue = {
 		id: createCaptionCueId(),
+		...(cue.source ? { source: cue.source } : {}),
 		startMs: rightWords[0].startMs,
 		endMs: cue.endMs,
 		text: captionWordsToText(rightWords),
@@ -218,8 +227,13 @@ export function mergeCues(cues: CaptionCue[], idA: string, idB: string): Caption
 		...normalizeCaptionWords(right),
 	]);
 
+	const mergedSource: CaptionCueSource =
+		resolveCaptionCueSource(left) === "asr" && resolveCaptionCueSource(right) === "asr"
+			? "asr"
+			: "manual";
 	const mergedCue: CaptionCue = {
 		id: left.id,
+		source: mergedSource,
 		startMs: left.startMs,
 		endMs: right.endMs,
 		text: captionWordsToText(mergedWords),

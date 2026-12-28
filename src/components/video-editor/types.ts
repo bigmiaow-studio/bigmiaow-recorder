@@ -771,15 +771,32 @@ export interface CaptionVariant {
 	words?: CaptionCueWord[];
 }
 
+export type CaptionCueSource = "asr" | "manual" | "imported";
+
 export interface CaptionCue {
 	/** Active text and words render normally. Inactive languages stay on the source cue. */
 	language?: string;
 	alternates?: CaptionVariant[];
+	/** Origin of the cue. Only speech-aligned `"asr"` cues may drive video cuts. */
+	source?: CaptionCueSource;
 	id: string;
 	startMs: number;
 	endMs: number;
 	text: string;
 	words?: CaptionCueWord[];
+}
+
+export function resolveCaptionCueSource(
+	cue: Pick<CaptionCue, "source" | "words">,
+): CaptionCueSource {
+	if (cue.source === "asr" || cue.source === "manual" || cue.source === "imported") {
+		return cue.source;
+	}
+	return Array.isArray(cue.words) && cue.words.length > 0 ? "asr" : "manual";
+}
+
+export function canCueDriveVideoCut(cue: Pick<CaptionCue, "source" | "words">): boolean {
+	return resolveCaptionCueSource(cue) === "asr";
 }
 
 export interface CaptionCueWord {

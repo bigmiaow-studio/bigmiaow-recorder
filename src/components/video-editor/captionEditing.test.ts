@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
 	type CaptionEditTarget,
+	editCueTextPreservingWords,
 	normalizeCaptionEditText,
 	updateCaptionCuesForEditedTarget,
 } from "./captionEditing";
@@ -213,5 +214,37 @@ describe("captionEditing", () => {
 
 		expect(updated[0].text).toBe("coughs");
 		expect(updated[0].words).toBeUndefined();
+	});
+
+	it("preserves source and never synthesizes words for manual or imported cues", () => {
+		for (const source of ["manual", "imported"] as const) {
+			const cue: CaptionCue = {
+				id: `cue-${source}`,
+				source,
+				startMs: 1_000,
+				endMs: 3_000,
+				text: "Original note",
+			};
+			const updated = editCueTextPreservingWords([cue], cue.id, "Edited note");
+			expect(updated[0].source).toBe(source);
+			expect(updated[0].text).toBe("Edited note");
+			expect(updated[0].words).toBeUndefined();
+		}
+
+		const asrCue: CaptionCue = {
+			id: "cue-asr",
+			source: "asr",
+			startMs: 0,
+			endMs: 2_000,
+			text: "hello world",
+			words: [
+				{ text: "hello", startMs: 0, endMs: 900 },
+				{ text: "world", startMs: 900, endMs: 2_000, leadingSpace: true },
+			],
+		};
+		const updatedAsr = editCueTextPreservingWords([asrCue], asrCue.id, "hello everyone");
+		expect(updatedAsr[0].source).toBe("asr");
+		expect(updatedAsr[0].words).toBeDefined();
+		expect(updatedAsr[0].words?.[0].startMs).toBe(0);
 	});
 });

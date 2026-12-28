@@ -11,6 +11,7 @@ import {
 	type AutoCaptionGenerationOptions,
 	generateAutoCaptionsFromVideo,
 } from "../captions/generate";
+import { type PostProcessCaptionsRequest, postProcessCaptions } from "../captions/llmPostProcess";
 import {
 	deleteParakeetModel,
 	downloadParakeetModel,
@@ -379,5 +380,9 @@ export function registerCaptionHandlers(onEditorOpen?: (sender: Electron.WebCont
 		} finally {
 			generatingCaptions = false;
 		}
+	});
+
+	ipcMain.handle("post-process-captions", async (_, request: PostProcessCaptionsRequest) => {
+		return await postProcessCaptions(request);
 	});
 }

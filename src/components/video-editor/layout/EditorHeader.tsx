@@ -4,7 +4,7 @@ import { useFocusRing } from "react-aria";
 import { UpgradeButton } from "@/components/billing/UpgradeButton";
 import { FeedbackDialog } from "@/components/feedback/FeedbackDialog";
 import { Button } from "@/components/ui/button";
-import { House, ArrowCounterClockwise as Undo2 } from "@/components/ui/icons";
+import { ClosedCaptioning, House, ArrowCounterClockwise as Undo2 } from "@/components/ui/icons";
 import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import type { useI18n } from "@/contexts/I18nContext";
 import { useI18n as useUiLocale } from "@/contexts/I18nContext";
@@ -44,6 +44,9 @@ type Props = {
 	exportDimensions: ReturnType<typeof useExportDimensions>;
 	exportStatus: ReturnType<typeof useExportStatusViewModel>;
 	hasCaptionsForSidecar: boolean;
+	transcriptOpen?: boolean;
+	captionCount?: number;
+	onToggleTranscript?: () => void;
 	nvidiaCudaExportAvailable: boolean;
 	experimentalNvidiaCudaExport: boolean;
 	setExperimentalNvidiaCudaExport: (enabled: boolean) => void;
@@ -210,6 +213,32 @@ export function EditorHeader(props: Props) {
 					className="h-9 gap-1.5"
 				/>
 				<div className="flex items-center gap-1">
+					{props.onToggleTranscript && (
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							onClick={props.onToggleTranscript}
+							aria-pressed={Boolean(props.transcriptOpen)}
+							aria-label={props.transcriptOpen ? "隐藏字幕列表" : "显示字幕列表"}
+							title={props.transcriptOpen ? "隐藏字幕列表" : "显示字幕列表"}
+							className={
+								props.transcriptOpen
+									? "inline-flex h-9 shrink-0 items-center gap-1.5 bg-accent/15 px-2.5 text-foreground"
+									: "inline-flex h-9 shrink-0 items-center gap-1.5 px-2.5"
+							}
+						>
+							<ClosedCaptioning
+								weight={props.transcriptOpen ? "fill" : "regular"}
+								className="h-4 w-4"
+							/>
+							{typeof props.captionCount === "number" && props.captionCount > 0 && (
+								<span className="rounded-full bg-foreground/10 px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums">
+									{props.captionCount}
+								</span>
+							)}
+						</Button>
+					)}
 					<Button
 						type="button"
 						variant="ghost"

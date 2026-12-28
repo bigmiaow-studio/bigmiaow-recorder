@@ -44,6 +44,10 @@ type Input = {
 	setNativeCaptureUnavailableModalOpen: Dispatch<SetStateAction<boolean>>;
 	handleUploadWebcam: () => void;
 	handleClearWebcam: () => void;
+	canUndo?: boolean;
+	canRedo?: boolean;
+	handleUndo?: () => void;
+	handleRedo?: () => void;
 };
 
 export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof SettingsPanel> {
@@ -73,6 +77,10 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		setNativeCaptureUnavailableModalOpen,
 		handleUploadWebcam,
 		handleClearWebcam,
+		canUndo,
+		canRedo,
+		handleUndo,
+		handleRedo,
 	} = input;
 	const selectedZoom = timeline.zoomRegions.find(
 		(region) => region.id === timeline.selectedZoomId,
@@ -89,10 +97,12 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		() => setNativeCaptureUnavailableModalOpen(true),
 		[setNativeCaptureUnavailableModalOpen],
 	);
-	// Only these two inspector views consume source time. Recompute it on
+	// Only these inspector views consume source time. Recompute it on
 	// entry with the current clip mapping, including cuts and speed edits.
 	const previewTimeMs =
-		activeEffectSection === "webcam" || activeEffectSection === "caption"
+		activeEffectSection === "webcam" ||
+		activeEffectSection === "caption" ||
+		activeEffectSection === "captions"
 			? mapTimelineTimeToSourceTime(currentTime * 1000, timeline.clipRegions)
 			: 0;
 
@@ -228,14 +238,28 @@ export function useEditorSettingsPanelProps(input: Input): ComponentProps<typeof
 		onPickWhisperModel: autoCaptionController.handlePickWhisperModel,
 		onGenerateAutoCaptions: autoCaptionController.handleGenerateAutoCaptions,
 		onClearAutoCaptions: captionCommands.handleClearAutoCaptions,
-		captionCurrentTimeMs: activeEffectSection === "caption" ? previewTimeMs : 0,
+		captionCurrentTimeMs:
+			activeEffectSection === "caption" || activeEffectSection === "captions"
+				? previewTimeMs
+				: 0,
 		selectedCaptionId: timeline.selectedCaptionId,
+		onSelectCaption: captionCommands.handleSelectCaption,
 		onBeginCaptionEdit: captionCommands.handleBeginCaptionEdit,
 		onCaptionTextEdit: captionCommands.handleCaptionTextEdit,
 		onCaptionRetime: captionCommands.handleCaptionRetime,
 		onCaptionSplit: captionCommands.handleCaptionSplit,
 		onCaptionMerge: captionCommands.handleCaptionMerge,
 		onCaptionDelete: captionCommands.handleCaptionDelete,
+		onCaptionCutVideo: captionCommands.handleCaptionCutVideo,
+		onCaptionSwitchTrack: captionCommands.handleCaptionSwitchTrack,
+		onCaptionApplyProofread: captionCommands.handleCaptionApplyProofread,
+		onCaptionApplyTranslation: captionCommands.handleCaptionApplyTranslation,
+		onCaptionAddAtCurrentTime: captionCommands.handleCaptionAddAtCurrentTime,
+		canUndo,
+		canRedo,
+		onUndo: handleUndo,
+		onRedo: handleRedo,
+		isPlaying,
 		onDeleteWhisperSmallModel: autoCaptionController.handleDeleteWhisperSmallModel,
 		nativeCaptureUnavailableSession: sessionNativeCaptureUnavailable,
 		onOpenNativeCaptureUnavailableModal: openNativeCaptureUnavailable,

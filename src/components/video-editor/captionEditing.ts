@@ -1,4 +1,5 @@
-import type { CaptionCue, CaptionCueWord } from "./types";
+import { alignEditedTextToWords } from "./captionWordAlignment";
+import { type CaptionCue, type CaptionCueWord, canCueDriveVideoCut } from "./types";
 
 export interface CaptionEditWordRef {
 	cueId: string;
@@ -273,4 +274,55 @@ function distributeEditedTokensAcrossCueSegments(
 	}
 
 	return tokenCountsByCue;
+}
+
+/**
+ * Edit a single cue's active text while keeping monotonic word-level timing
+ * anchors via LCS alignment. Used by the transcript workbench and AI proofreading
+ * so head/tail video cutting continues to work after text corrections.
+ */
+export function editCueTextPreservingWords(
+	cues: CaptionCue[],
+	id: string,
+	text: string,
+): CaptionCue[] {
+	const normalizedText = normalizeCaptionEditText(text);
+	if (!normalizedText) {
+		return cues;
+	}
+
+	const index = cues.findIndex((cue) => cue.id === id);
+	if (index < 0) {
+		return cues;
+	}
+
+	const cue = cues[index];
+	if (normalizedText === normalizeCaptionEditText(cue.text)) {
+		return cues;
+	}
+
+	const allowAlignedWords = canCueDriveVideoCut(cue);
+	const existingWords =
+		allowAlignedWords && Array.isArray(cue.words) && cue.words.length > 0
+			? normalizeCaptionWords(cue)
+			: [];
+	const alignedWords = allowAlignedWords
+		? alignEditedTextToWords(existingWords, normalizedText, cue.startMs, cue.endMs)
+		: [];
+	const nextCue: CaptionCue = {
+		id: cue.id,
+		...(cue.source ? { source: cue.source } : {}),
+		...(cue.alternates || cue.language
+			? {
+					...(cue.language ? { language: cue.language } : {}),
+					...(cue.alternates ? { alternates: cue.alternates } : {}),
+				}
+			: {}),
+		startMs: cue.startMs,
+		endMs: cue.endMs,
+		text: normalizedText,
+		...(allowAlignedWords && alignedWords.length > 0 ? { words: alignedWords } : {}),
+	};
+
+	return cues.map((item, itemIndex) => (itemIndex === index ? nextCue : item));
 }

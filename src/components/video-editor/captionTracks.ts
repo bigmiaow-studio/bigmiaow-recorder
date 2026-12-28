@@ -1,4 +1,4 @@
-import { normalizeCaptionWordSpacing } from "./captionEditing";
+import { editCueTextPreservingWords, normalizeCaptionWordSpacing } from "./captionEditing";
 import type { CaptionCue, CaptionCueWord, CaptionVariant } from "./types";
 
 export function validTrack(language: unknown): language is string {
@@ -29,6 +29,7 @@ export function chooseVariant(cue: CaptionCue, language: string) {
 	if (tracks.length === 1) return cue;
 	return {
 		id: cue.id,
+		...(cue.source ? { source: cue.source } : {}),
 		startMs: cue.startMs,
 		endMs: cue.endMs,
 		...selected,
@@ -95,4 +96,147 @@ export function retimedAlternates(cue: CaptionCue, startMs: number, endMs: numbe
 				: track,
 		),
 	};
+}
+
+export interface CaptionTrackInfo {
+	activeLanguage: string;
+	languages: string[];
+}
+
+/**
+ * Summarize the currently active language track and all available tracks across
+ * the cue list. Always keeps "original" first when present.
+ */
+export function getCaptionTrackInfo(cues: CaptionCue[]): CaptionTrackInfo {
+	if (cues.length === 0) {
+		return { activeLanguage: "original", languages: ["original"] };
+	}
+
+	const activeCounts = new Map<string, number>();
+	const languageSet = new Set<string>();
+	for (const cue of cues) {
+		const active = cue.language ?? "original";
+		activeCounts.set(active, (activeCounts.get(active) ?? 0) + 1);
+		languageSet.add(active);
+		for (const alt of cue.alternates ?? []) {
+			languageSet.add(alt.language);
+		}
+	}
+
+	let activeLanguage = cues[0].language ?? "original";
+	let bestCount = -1;
+	for (const [lang, count] of activeCounts) {
+		if (count > bestCount) {
+			bestCount = count;
+			activeLanguage = lang;
+		}
+	}
+
+	const languages = Array.from(languageSet).sort((left, right) => {
+		if (left === "original") return -1;
+		if (right === "original") return 1;
+		return left.localeCompare(right);
+	});
+
+	return { activeLanguage, languages };
+}
+
+/**
+ * Activate `targetLanguage` across all cues on the shared timeline while
+ * preserving the original text/word timings and other language tracks in
+ * `alternates`. Cues missing `targetLanguage` receive an empty placeholder
+ * variant so timeline alignment is preserved.
+ */
+export function switchCaptionTrack(cues: CaptionCue[], targetLanguage: string): CaptionCue[] {
+	if (!validTrack(targetLanguage) || cues.length === 0) {
+		return cues;
+	}
+
+	return cues.map((cue) => {
+		const currentLang = cue.language ?? "original";
+		if (currentLang === targetLanguage) {
+			return cue;
+		}
+		const switched = chooseVariant(cue, targetLanguage);
+		if (switched) {
+			return switched;
+		}
+		const tracks = variants(cue);
+		return {
+			id: cue.id,
+			...(cue.source ? { source: cue.source } : {}),
+			startMs: cue.startMs,
+			endMs: cue.endMs,
+			language: targetLanguage,
+			text: "",
+			alternates: tracks,
+		};
+	});
+}
+
+/**
+ * Write translated texts into `targetLanguage` without overwriting the
+ * original track's text or word timings.
+ */
+export function applyCaptionTranslations(
+	cues: CaptionCue[],
+	targetLanguage: string,
+	items: Array<{ id: string; text: string }>,
+	options?: { activate?: boolean },
+): CaptionCue[] {
+	if (!validTrack(targetLanguage) || targetLanguage === "original") {
+		return cues;
+	}
+
+	const byId = new Map<string, string>();
+	for (const item of items) {
+		const cleaned = item.text.trim();
+		if (cleaned) {
+			byId.set(item.id, cleaned);
+		}
+	}
+
+	const updated = cues.map((cue) => {
+		const translated = byId.get(cue.id);
+		if (!translated) {
+			return cue;
+		}
+		const active = cue.language ?? "original";
+		if (active === targetLanguage) {
+			return {
+				id: cue.id,
+				...(cue.source ? { source: cue.source } : {}),
+				startMs: cue.startMs,
+				endMs: cue.endMs,
+				language: active,
+				text: translated,
+				...(cue.alternates ? { alternates: cue.alternates } : {}),
+			};
+		}
+		const otherAlternates = (cue.alternates ?? []).filter(
+			(track) => track.language !== targetLanguage,
+		);
+		return {
+			...cue,
+			language: active,
+			alternates: [...otherAlternates, { language: targetLanguage, text: translated }],
+		};
+	});
+
+	return options?.activate ? switchCaptionTrack(updated, targetLanguage) : updated;
+}
+
+/**
+ * Apply proofread text updates to the active track of matching cues while
+ * preserving word-level timestamps via LCS alignment.
+ */
+export function applyCaptionProofread(
+	cues: CaptionCue[],
+	items: Array<{ id: string; text: string }>,
+): CaptionCue[] {
+	let next = cues;
+	for (const item of items) {
+		next = editCueTextPreservingWords(next, item.id, item.text);
+	}
+	return next;
 }

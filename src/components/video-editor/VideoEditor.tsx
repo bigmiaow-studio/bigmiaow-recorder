@@ -279,7 +279,7 @@ function VideoEditorContent({
 	});
 	const {
 		snapshot: { currentSourcePath },
-		history: { handleUndo, handleRedo },
+		history: { canUndo, canRedo, handleUndo, handleRedo },
 		lifecycle: { handleUploadWebcam, handleClearWebcam },
 		autoCaption: autoCaptionController,
 	} = projectController;
@@ -417,6 +417,10 @@ function VideoEditorContent({
 		setNativeCaptureUnavailableModalOpen,
 		handleUploadWebcam,
 		handleClearWebcam,
+		canUndo,
+		canRedo,
+		handleUndo,
+		handleRedo,
 	});
 	return (
 		<EditorShell

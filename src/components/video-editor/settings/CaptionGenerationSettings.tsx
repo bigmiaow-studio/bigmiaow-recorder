@@ -1,7 +1,9 @@
 import { ProgressBar } from "@heroui/react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ColorControl } from "@/components/ui/color-picker";
 import { ClosedCaptioning, Trash } from "@/components/ui/icons";
+import { Input } from "@/components/ui/input";
 import {
 	Select,
 	SelectContent,
@@ -17,6 +19,11 @@ import {
 	getCaptionModel,
 	isCaptionModelId,
 } from "@/shared/captionModels";
+import {
+	type LlmBridgeClientConfig,
+	loadLlmBridgeConfig,
+	saveLlmBridgeConfig,
+} from "@/shared/llmBridgeSettings";
 import { applyCaptionPreset } from "../captionPresets";
 import { SliderControl } from "../SliderControl";
 import { type AutoCaptionAnimation, type AutoCaptionSettings } from "../types";
@@ -150,6 +157,7 @@ export function CaptionGenerationSettings({
 					{" · "}
 					{tSettings("captions.wordTiming", "Word timing")}
 				</p>
+				{model.engine === "whisper" && <WhisperLanguageSelector disabled={isBusy} />}
 				<div className="flex items-center gap-2">
 					<Button
 						type="button"
@@ -373,6 +381,103 @@ export function CaptionGenerationSettings({
 					</div>
 				)}
 			</div>
+
+			<LlmBridgeSettingsCard />
 		</section>
+	);
+}
+
+function WhisperLanguageSelector({ disabled }: { disabled: boolean }) {
+	const [language, setLanguage] = useState<string>(() => {
+		const saved =
+			typeof window !== "undefined"
+				? window.electronAPI?.getAppSetting?.("recordly.captions.language")
+				: undefined;
+		return typeof saved === "string" && saved.trim() ? saved.trim() : "auto";
+	});
+	return (
+		<div className="flex items-center justify-between gap-3">
+			<span className="text-xs text-muted-foreground">识别语言</span>
+			<Select
+				aria-label="Recognition language"
+				value={language}
+				disabled={disabled}
+				onValueChange={(value) => {
+					const next = String(value);
+					setLanguage(next);
+					window.electronAPI?.setAppSetting?.("recordly.captions.language", next);
+				}}
+			>
+				<SelectTrigger className="h-8 w-36 min-w-0 text-xs">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					<SelectItem value="auto">自动检测 (Auto)</SelectItem>
+					<SelectItem value="zh">简体中文 (推荐)</SelectItem>
+					<SelectItem value="en">English</SelectItem>
+				</SelectContent>
+			</Select>
+		</div>
+	);
+}
+
+function LlmBridgeSettingsCard() {
+	const [llmConfig, setLlmConfig] = useState<LlmBridgeClientConfig>(() => loadLlmBridgeConfig());
+	const updateLlmConfig = (partial: Partial<LlmBridgeClientConfig>) => {
+		setLlmConfig((current) => {
+			const next = { ...current, ...partial };
+			saveLlmBridgeConfig(partial);
+			return next;
+		});
+	};
+
+	return (
+		<div className="space-y-3 rounded-xl border border-border p-3">
+			<div className="text-xs font-medium text-foreground">
+				LLM Bridge 设置（AI 纠错 / 翻译）
+			</div>
+			<label className="flex flex-col gap-1">
+				<span className="text-[11px] text-muted-foreground">Base URL</span>
+				<Input
+					value={llmConfig.baseUrl}
+					onChange={(event) => updateLlmConfig({ baseUrl: event.target.value })}
+					placeholder="https://bridge.bigmiaow.com/v1"
+					className="h-8 w-full px-2 text-xs"
+				/>
+			</label>
+			<label className="flex flex-col gap-1">
+				<span className="text-[11px] text-muted-foreground">API Key</span>
+				<Input
+					type="password"
+					value={llmConfig.apiKey}
+					onChange={(event) => updateLlmConfig({ apiKey: event.target.value })}
+					placeholder="输入项目专属 Bridge Key"
+					className="h-8 w-full px-2 text-xs"
+				/>
+			</label>
+			<label className="flex flex-col gap-1">
+				<span className="text-[11px] text-muted-foreground">Model</span>
+				<Input
+					value={llmConfig.model}
+					onChange={(event) => updateLlmConfig({ model: event.target.value })}
+					placeholder="deepseek-v4.1-flash"
+					className="h-8 w-full px-2 text-xs"
+				/>
+			</label>
+			<label className="flex flex-col gap-1">
+				<span className="text-[11px] text-muted-foreground">
+					术语词表（可选，逗号分隔）
+				</span>
+				<Input
+					value={llmConfig.glossary}
+					onChange={(event) => updateLlmConfig({ glossary: event.target.value })}
+					placeholder="Recordly, BigMiaow, PostgreSQL"
+					className="h-8 w-full px-2 text-xs"
+				/>
+			</label>
+			<p className="text-[10px] leading-relaxed text-muted-foreground">
+				仅保存在本机应用设置中，用于字幕纠错与生成独立双语轨道。
+			</p>
+		</div>
 	);
 }

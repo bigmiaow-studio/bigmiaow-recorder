@@ -230,6 +230,7 @@ export type CaptionCuePayload = {
 	startMs: number;
 	endMs: number;
 	text: string;
+	source?: "asr" | "manual" | "imported";
 	words?: CaptionWordPayload[];
 };
 

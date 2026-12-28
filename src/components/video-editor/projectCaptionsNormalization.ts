@@ -72,8 +72,13 @@ export function normalizeProjectCaptions(editor: Partial<ProjectEditorState>) {
 								];
 							})
 						: [];
+					const validSource =
+						cue.source === "asr" || cue.source === "manual" || cue.source === "imported"
+							? cue.source
+							: undefined;
 					return {
 						id: cue.id,
+						...(validSource ? { source: validSource } : {}),
 						...(alternates.length && seen.has("original")
 							? { language, alternates }
 							: {}),

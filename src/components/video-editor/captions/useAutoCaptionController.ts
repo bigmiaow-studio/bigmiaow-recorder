@@ -9,6 +9,7 @@ import {
 import { toast } from "@/components/ui/toast";
 import { useScopedT } from "@/contexts/I18nContext";
 import { type CaptionModelId, getCaptionModel, isCaptionModelId } from "@/shared/captionModels";
+import { loadLlmBridgeConfig } from "@/shared/llmBridgeSettings";
 import { resolveAutoCaptionSourcePath } from "../autoCaptionSource";
 import { type CaptionEditTarget, updateCaptionCuesForEditedTarget } from "../captionEditing";
 import { resolveVideoUrl } from "../projectPersistence";
@@ -328,17 +329,41 @@ export function useAutoCaptionController({
 					setVideoSourcePath(sourcePath);
 					setVideoPath(await resolveVideoUrl(sourcePath));
 				}
+				const selectedModel = getCaptionModel(captionModelId);
+				const savedLanguage =
+					typeof window.electronAPI.getAppSetting === "function"
+						? window.electronAPI.getAppSetting("recordly.captions.language")
+						: undefined;
+				const requestedLanguage =
+					selectedModel.engine === "whisper" &&
+					typeof savedLanguage === "string" &&
+					savedLanguage.trim()
+						? savedLanguage.trim()
+						: "auto";
+				const isZh = requestedLanguage.toLowerCase().startsWith("zh");
+				const glossary =
+					selectedModel.engine === "whisper" ? loadLlmBridgeConfig().glossary.trim() : "";
+				const whisperPrompt =
+					selectedModel.engine === "whisper" && (isZh || glossary)
+						? [
+								isZh ? "以下是普通话的句子，使用简体中文和标准标点。" : "",
+								glossary ? `常用术语：${glossary}。` : "",
+							]
+								.filter(Boolean)
+								.join(" ")
+						: "";
 				const result = await window.electronAPI.generateAutoCaptions({
 					videoPath: sourcePath,
 					captionModelId,
-					engine: getCaptionModel(captionModelId).engine,
-					...(getCaptionModel(captionModelId).engine === "parakeet"
+					engine: selectedModel.engine,
+					...(selectedModel.engine === "parakeet"
 						? { parakeetModelPath: managedModelPath }
 						: {
 								whisperModelPath: managedModelPath,
 								whisperExecutablePath: whisperExecutablePath ?? undefined,
+								...(whisperPrompt ? { prompt: whisperPrompt } : {}),
 							}),
-					language: "auto",
+					language: requestedLanguage,
 				});
 				if (isCurrent && !isCurrent()) return "stale";
 				if (resolveAutoCaptionSourcePath(activeSourceRef.current) !== sourcePath) {

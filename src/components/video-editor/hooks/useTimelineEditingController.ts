@@ -122,6 +122,16 @@ export function useTimelineEditingController(input: Input) {
 	});
 	const captionCommands = useCaptionCommands({
 		clipRegions: timeline.clipRegions,
+		setClipRegions: timeline.setClipRegions,
+		zoomRegions: timeline.zoomRegions,
+		setZoomRegions: timeline.setZoomRegions,
+		annotationRegions: timeline.annotationRegions,
+		setAnnotationRegions: timeline.setAnnotationRegions,
+		audioRegions: timeline.audioRegions,
+		setAudioRegions: timeline.setAudioRegions,
+		sourceAudioTrackSettingsByClip: timeline.sourceAudioTrackSettingsByClip,
+		setSourceAudioTrackSettingsByClip: timeline.setSourceAudioTrackSettingsByClip,
+		nextClipIdRef: input.nextClipIdRef,
 		autoCaptions: timeline.autoCaptions,
 		setAutoCaptions: timeline.setAutoCaptions,
 		setAutoCaptionSettings: timeline.setAutoCaptionSettings,
@@ -134,6 +144,8 @@ export function useTimelineEditingController(input: Input) {
 		videoPlaybackRef: input.videoPlaybackRef,
 		mapSourceTimeToTimelineTime: projection.mapSourceTimeToTimelineTime,
 		handleSeek: playback.handleSeek,
+		currentTimelineMs: projection.timelinePlayheadTime * 1000,
+		handleUndo: input.handleUndo,
 	});
 	const zoomCommands = useZoomRegionCommands({
 		setSelectedClipId: timeline.setSelectedClipId,
