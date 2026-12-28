@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
 	ArrowCounterClockwise,
@@ -83,6 +83,32 @@ function getTrackLabel(language: string, originalIsCjk: boolean): string {
 	return language;
 }
 
+export function dismissActiveCaptionEditor(
+	suppressBlurCommitRef: { current: boolean },
+	activeElement?: { blur: () => void } | null,
+	onCleared?: () => void,
+): void {
+	suppressBlurCommitRef.current = true;
+	try {
+		activeElement?.blur();
+		onCleared?.();
+	} finally {
+		suppressBlurCommitRef.current = false;
+	}
+}
+
+function getActiveCaptionEditorElement(): HTMLElement | null {
+	if (typeof document === "undefined") return null;
+	const el = document.activeElement;
+	if (
+		el instanceof HTMLElement &&
+		(el.hasAttribute("data-caption-text-editor") || el.hasAttribute("data-caption-time-editor"))
+	) {
+		return el;
+	}
+	return null;
+}
+
 interface CueRowProps {
 	cue: CaptionCue;
 	nextCue?: CaptionCue;
@@ -91,6 +117,8 @@ interface CueRowProps {
 	isOriginalTrack: boolean;
 	linkDeleteToVideo: boolean;
 	currentTimeMs: number;
+	suppressBlurCommitRef: MutableRefObject<boolean>;
+	onDismissActiveEditor: () => void;
 	onSelect: (id: string) => void;
 	onBeginEdit: (id: string) => void;
 	onTextEdit: (id: string, text: string) => void;
@@ -111,6 +139,8 @@ function CueRow({
 	isOriginalTrack,
 	linkDeleteToVideo,
 	currentTimeMs,
+	suppressBlurCommitRef,
+	onDismissActiveEditor,
 	onSelect,
 	onBeginEdit,
 	onTextEdit,
@@ -151,7 +181,7 @@ function CueRow({
 	}, [draftText, editingText]);
 
 	const commitText = useCallback(() => {
-		if (cancelTextRef.current) {
+		if (cancelTextRef.current || suppressBlurCommitRef.current) {
 			cancelTextRef.current = false;
 			setDraftText(cue.text);
 			setEditingText(false);
@@ -187,6 +217,7 @@ function CueRow({
 		onCutVideo,
 		onEditingChange,
 		onTextEdit,
+		suppressBlurCommitRef,
 	]);
 
 	const beginTimeEdit = useCallback(
@@ -200,7 +231,7 @@ function CueRow({
 
 	const commitTimeEdit = useCallback(() => {
 		if (!editingTimeField) return;
-		if (cancelTimeRef.current) {
+		if (cancelTimeRef.current || suppressBlurCommitRef.current) {
 			cancelTimeRef.current = false;
 			setEditingTimeField(null);
 			onEditingChange(false);
@@ -218,7 +249,16 @@ function CueRow({
 		}
 		setEditingTimeField(null);
 		onEditingChange(false);
-	}, [cue.endMs, cue.id, cue.startMs, editingTimeField, onEditingChange, onRetime, timeDraft]);
+	}, [
+		cue.endMs,
+		cue.id,
+		cue.startMs,
+		editingTimeField,
+		onEditingChange,
+		onRetime,
+		suppressBlurCommitRef,
+		timeDraft,
+	]);
 
 	const updateSelection = useCallback((target: HTMLTextAreaElement) => {
 		setSelection({
@@ -239,13 +279,21 @@ function CueRow({
 		if (!onCutVideo || !allowVideoCut) return;
 		const deletedCut = isOriginalTrack ? detectPureTextDeletionCut(cue, draftText) : null;
 		const selectionToCut = deletedCut ?? cutPreview ?? createWholeCueCutSelection(cue);
+		onDismissActiveEditor();
 		setEditingText(false);
 		onEditingChange(false);
-		const ok = onCutVideo(cue.id, selectionToCut);
-		if (!ok) {
-			setDraftText(cue.text);
-		}
-	}, [allowVideoCut, cue, cutPreview, draftText, isOriginalTrack, onCutVideo, onEditingChange]);
+		setDraftText(cue.text);
+		onCutVideo(cue.id, selectionToCut);
+	}, [
+		allowVideoCut,
+		cue,
+		cutPreview,
+		draftText,
+		isOriginalTrack,
+		onCutVideo,
+		onDismissActiveEditor,
+		onEditingChange,
+	]);
 
 	const canSplit = canSplitCue(cue);
 	const canMerge = Boolean(nextCue && compatibleCaptionTracks(cue, nextCue));
@@ -269,6 +317,7 @@ function CueRow({
 					{editingTimeField === "start" ? (
 						<input
 							type="text"
+							data-caption-time-editor
 							autoFocus
 							value={timeDraft}
 							onChange={(event) => setTimeDraft(event.target.value)}
@@ -302,6 +351,7 @@ function CueRow({
 					{editingTimeField === "end" ? (
 						<input
 							type="text"
+							data-caption-time-editor
 							autoFocus
 							value={timeDraft}
 							onChange={(event) => setTimeDraft(event.target.value)}
@@ -405,9 +455,10 @@ function CueRow({
 						size="sm"
 						disabled={!canSplit}
 						onMouseDown={(event) => event.preventDefault()}
-						onClick={() =>
-							onSplit(cue.id, clampNumber(currentTimeMs, cue.startMs, cue.endMs))
-						}
+						onClick={() => {
+							onDismissActiveEditor();
+							onSplit(cue.id, clampNumber(currentTimeMs, cue.startMs, cue.endMs));
+						}}
 						className="h-7 gap-1 px-2 text-[11px]"
 						title={canSplit ? "在播放头附近拆分为两句" : "至少需要两个词才能拆分"}
 					>
@@ -421,7 +472,9 @@ function CueRow({
 						disabled={!canMerge}
 						onMouseDown={(event) => event.preventDefault()}
 						onClick={() => {
-							if (nextCue) onMerge(cue.id, nextCue.id);
+							if (!nextCue) return;
+							onDismissActiveEditor();
+							onMerge(cue.id, nextCue.id);
 						}}
 						className="h-7 gap-1 px-2 text-[11px]"
 						title={canMerge ? "与下一句合并" : "没有可合并的下一句"}
@@ -434,7 +487,10 @@ function CueRow({
 						variant="ghost"
 						size="sm"
 						onMouseDown={(event) => event.preventDefault()}
-						onClick={() => onDelete(cue.id)}
+						onClick={() => {
+							onDismissActiveEditor();
+							onDelete(cue.id);
+						}}
 						className="h-7 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
 						title="仅删除字幕文字，不裁剪视频画面"
 					>
@@ -500,6 +556,12 @@ export function CaptionTranscriptList({
 	const [busyMode, setBusyMode] = useState<"proofread" | "translate" | null>(null);
 	const [linkDeleteToVideo, setLinkDeleteToVideo] = useState(true);
 	const [isEditingRow, setIsEditingRow] = useState(false);
+	const suppressBlurCommitRef = useRef(false);
+	const dismissActiveEditor = useCallback(() => {
+		dismissActiveCaptionEditor(suppressBlurCommitRef, getActiveCaptionEditorElement(), () =>
+			setIsEditingRow(false),
+		);
+	}, []);
 	const rowRefs = useRef(new Map<string, HTMLDivElement | null>());
 	const pauseAutoScrollUntilRef = useRef(0);
 	const lastScrolledCueIdRef = useRef<string | null>(null);
@@ -582,12 +644,14 @@ export function CaptionTranscriptList({
 					return;
 				}
 				if (mode === "proofread") {
+					dismissActiveEditor();
 					onCaptionApplyProofread?.(result.items);
 					toast.success(`已完成 AI 纠错（${result.items.length} 句）· ⌘Z 可撤销`, {
 						duration: 5000,
 						...(onUndo ? { action: { label: "撤销", onClick: onUndo } } : {}),
 					});
 				} else {
+					dismissActiveEditor();
 					onCaptionApplyTranslation?.(targetTranslateLang, result.items);
 					toast.success(
 						`已生成${targetTranslateLang === "en" ? "英文版" : "中文版"}字幕（${result.items.length} 句）· ⌘Z 可撤销`,
@@ -606,6 +670,7 @@ export function CaptionTranscriptList({
 		[
 			busyMode,
 			cues,
+			dismissActiveEditor,
 			onCaptionApplyProofread,
 			onCaptionApplyTranslation,
 			onOpenSettingsTab,
@@ -631,7 +696,10 @@ export function CaptionTranscriptList({
 								<button
 									key={lang}
 									type="button"
-									onClick={() => onCaptionSwitchTrack?.(lang)}
+									onClick={() => {
+										dismissActiveEditor();
+										onCaptionSwitchTrack?.(lang);
+									}}
 									className={cn(
 										"flex-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors",
 										active
@@ -744,6 +812,8 @@ export function CaptionTranscriptList({
 							isOriginalTrack={isOriginalTrack}
 							linkDeleteToVideo={linkDeleteToVideo}
 							currentTimeMs={currentTimeMs}
+							suppressBlurCommitRef={suppressBlurCommitRef}
+							onDismissActiveEditor={dismissActiveEditor}
 							onSelect={(id) => onSelectCaption(id)}
 							onBeginEdit={onBeginCaptionEdit}
 							onTextEdit={onCaptionTextEdit}

@@ -301,14 +301,20 @@ export function editCueTextPreservingWords(
 		return cues;
 	}
 
-	const allowAlignedWords = canCueDriveVideoCut(cue);
-	const existingWords =
-		allowAlignedWords && Array.isArray(cue.words) && cue.words.length > 0
-			? normalizeCaptionWords(cue)
+	const hasRealWords =
+		Array.isArray(cue.words) &&
+		cue.words.some(
+			(word) =>
+				Boolean(word && typeof word.text === "string") &&
+				normalizeCaptionEditText(word.text).length > 0,
+		);
+	const allowAlignedWords =
+		canCueDriveVideoCut(cue) && (cue.language ?? "original") === "original" && hasRealWords;
+	const existingWords = allowAlignedWords ? normalizeCaptionWords(cue) : [];
+	const alignedWords =
+		allowAlignedWords && existingWords.length > 0
+			? alignEditedTextToWords(existingWords, normalizedText, cue.startMs, cue.endMs)
 			: [];
-	const alignedWords = allowAlignedWords
-		? alignEditedTextToWords(existingWords, normalizedText, cue.startMs, cue.endMs)
-		: [];
 	const nextCue: CaptionCue = {
 		id: cue.id,
 		...(cue.source ? { source: cue.source } : {}),

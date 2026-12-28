@@ -68,18 +68,6 @@ interface UseCaptionCommandsParams {
 	handleUndo?: () => void;
 }
 
-function blurActiveEditable(): void {
-	if (typeof document === "undefined") return;
-	const el = document.activeElement as HTMLElement | null;
-	if (
-		el instanceof HTMLInputElement ||
-		el instanceof HTMLTextAreaElement ||
-		el?.isContentEditable
-	) {
-		el.blur();
-	}
-}
-
 export function useCaptionCommands({
 	clipRegions,
 	setClipRegions,
@@ -164,7 +152,6 @@ export function useCaptionCommands({
 		(id: string, atMs: number) => {
 			cancelEdit();
 			setAutoCaptions((captions) => splitCue(captions, id, atMs));
-			blurActiveEditable();
 		},
 		[cancelEdit, setAutoCaptions],
 	);
@@ -172,7 +159,6 @@ export function useCaptionCommands({
 		(idA: string, idB: string) => {
 			cancelEdit();
 			setAutoCaptions((captions) => mergeCues(captions, idA, idB));
-			blurActiveEditable();
 		},
 		[cancelEdit, setAutoCaptions],
 	);
@@ -181,7 +167,6 @@ export function useCaptionCommands({
 			cancelEdit();
 			setSelectedCaptionId((current) => (current === id ? null : current));
 			setAutoCaptions((captions) => deleteCue(captions, id));
-			blurActiveEditable();
 		},
 		[cancelEdit, setAutoCaptions, setSelectedCaptionId],
 	);
@@ -234,7 +219,6 @@ export function useCaptionCommands({
 			if (cutSelection.kind === "whole") {
 				setSelectedCaptionId((current) => (current === cueId ? null : current));
 			}
-			blurActiveEditable();
 
 			const cutSec = (result.cutDurationMs / 1000).toFixed(2);
 			const kindLabel =
@@ -282,7 +266,6 @@ export function useCaptionCommands({
 		(language: string) => {
 			cancelEdit();
 			setAutoCaptions((captions) => switchCaptionTrack(captions, language));
-			blurActiveEditable();
 		},
 		[cancelEdit, setAutoCaptions],
 	);
@@ -291,7 +274,6 @@ export function useCaptionCommands({
 		(items: Array<{ id: string; text: string }>) => {
 			cancelEdit();
 			setAutoCaptions((captions) => applyCaptionProofread(captions, items));
-			blurActiveEditable();
 		},
 		[cancelEdit, setAutoCaptions],
 	);
@@ -302,7 +284,6 @@ export function useCaptionCommands({
 			setAutoCaptions((captions) =>
 				applyCaptionTranslations(captions, targetLanguage, items, { activate: true }),
 			);
-			blurActiveEditable();
 		},
 		[cancelEdit, setAutoCaptions],
 	);
