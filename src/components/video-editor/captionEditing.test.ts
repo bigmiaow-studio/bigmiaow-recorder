@@ -247,4 +247,63 @@ describe("captionEditing", () => {
 		expect(updatedAsr[0].words).toBeDefined();
 		expect(updatedAsr[0].words?.[0].startMs).toBe(0);
 	});
+
+	it("never synthesizes words for ASR cues missing real words or on translated tracks", () => {
+		const srtOnlyAsr: CaptionCue = {
+			id: "cue-asr-no-words",
+			source: "asr",
+			startMs: 0,
+			endMs: 2_000,
+			text: "hello world",
+		};
+		const updatedSrt = editCueTextPreservingWords([srtOnlyAsr], srtOnlyAsr.id, "hello there");
+		expect(updatedSrt[0].source).toBe("asr");
+		expect(updatedSrt[0].text).toBe("hello there");
+		expect(updatedSrt[0].words).toBeUndefined();
+
+		const blankWordsAsr: CaptionCue = {
+			id: "cue-asr-blank-words",
+			source: "asr",
+			startMs: 0,
+			endMs: 2_000,
+			text: "hello world",
+			words: [{ text: "   ", startMs: 0, endMs: 2_000 }],
+		};
+		const updatedBlank = editCueTextPreservingWords(
+			[blankWordsAsr],
+			blankWordsAsr.id,
+			"hello there",
+		);
+		expect(updatedBlank[0].words).toBeUndefined();
+
+		const translatedAsr: CaptionCue = {
+			id: "cue-asr-translated",
+			source: "asr",
+			language: "en",
+			startMs: 0,
+			endMs: 2_000,
+			text: "hello world",
+			alternates: [
+				{
+					language: "original",
+					text: "你好世界",
+					words: [
+						{ text: "你好", startMs: 0, endMs: 1_000 },
+						{ text: "世界", startMs: 1_000, endMs: 2_000 },
+					],
+				},
+			],
+		};
+		const updatedTranslated = editCueTextPreservingWords(
+			[translatedAsr],
+			translatedAsr.id,
+			"hello everyone",
+		);
+		expect(updatedTranslated[0].source).toBe("asr");
+		expect(updatedTranslated[0].language).toBe("en");
+		expect(updatedTranslated[0].words).toBeUndefined();
+		expect(updatedTranslated[0].alternates?.[0].words).toEqual(
+			translatedAsr.alternates?.[0].words,
+		);
+	});
 });
