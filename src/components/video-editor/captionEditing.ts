@@ -302,15 +302,10 @@ export function editCueTextPreservingWords(
 		return cues;
 	}
 
-	const hasRealWords =
-		Array.isArray(cue.words) &&
-		cue.words.some(
-			(word) =>
-				Boolean(word && typeof word.text === "string") &&
-				normalizeCaptionEditText(word.text).length > 0,
-		);
 	const allowAlignedWords =
-		canCueDriveVideoCut(cue) && (cue.language ?? "original") === "original" && hasRealWords;
+		canCueDriveVideoCut(cue) &&
+		(cue.language ?? "original") === "original" &&
+		shouldPreserveCaptionWords(cue);
 	const existingWords = allowAlignedWords ? normalizeCaptionWords(cue) : [];
 	const alignedWords =
 		allowAlignedWords && existingWords.length > 0

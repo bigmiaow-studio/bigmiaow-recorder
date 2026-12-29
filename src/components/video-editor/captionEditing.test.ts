@@ -276,6 +276,28 @@ describe("captionEditing", () => {
 		);
 		expect(updatedBlank[0].words).toBeUndefined();
 
+		for (const badWords of [
+			[{ text: "hello", startMs: Number.NaN, endMs: 1_000 }],
+			[{ text: "hello", startMs: 1_000, endMs: 1_000 }],
+			[{ text: "hello", startMs: 2_000, endMs: 1_500 }],
+		]) {
+			const invalidAsr: CaptionCue = {
+				id: "cue-asr-invalid-words",
+				source: "asr",
+				startMs: 0,
+				endMs: 2_000,
+				text: "hello world",
+				words: badWords,
+			};
+			const updatedInvalid = editCueTextPreservingWords(
+				[invalidAsr],
+				invalidAsr.id,
+				"hello there",
+			);
+			expect(updatedInvalid[0].source).toBe("asr");
+			expect(updatedInvalid[0].words).toBeUndefined();
+		}
+
 		const translatedAsr: CaptionCue = {
 			id: "cue-asr-translated",
 			source: "asr",
