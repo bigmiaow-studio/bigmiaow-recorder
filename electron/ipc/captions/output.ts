@@ -4,13 +4,15 @@ import { parseSrtCues, parseWhisperJsonCues } from "./parser";
 /** Older Whisper builds may emit SRT without the requested word-timing JSON. */
 export async function readWhisperCaptionOutput(outputBase: string, jsonEnabled: boolean) {
 	if (jsonEnabled) {
-		let json = "";
+		let json: Buffer | string = "";
 		try {
-			json = await fs.readFile(`${outputBase}.json`, "utf8");
+			// Read raw bytes because byte-level BPE Whisper models (e.g. large-v3-turbo)
+			// can split a single UTF-8 character across consecutive JSON token strings.
+			json = await fs.readFile(`${outputBase}.json`);
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 		}
-		const timed = json ? parseWhisperJsonCues(json) : [];
+		const timed = json && json.length > 0 ? parseWhisperJsonCues(json) : [];
 		if (timed.length) return timed;
 		console.warn("[auto-captions] No usable JSON timing output; falling back to SRT.");
 	}

@@ -415,3 +415,51 @@ it("keeps the last timed word when an adjacent untimed cue overlaps padded edges
 	expect(timed.endMs).toBeGreaterThanOrEqual(1000);
 	expect(result.some((cue) => cue.text === "Next sentence.")).toBe(true);
 });
+
+it("keeps Chinese words tightly joined without inserting spurious spaces across segmentation and merges", () => {
+	const cues: CaptionCuePayload[] = [
+		{
+			id: "c1",
+			startMs: 0,
+			endMs: 1_500,
+			text: "大家好,这里是大喵。",
+			words: [
+				{ text: "大家好,", startMs: 0, endMs: 500 },
+				{ text: "这里", startMs: 500, endMs: 900 },
+				{ text: "是", startMs: 900, endMs: 1_100 },
+				{ text: "大喵。", startMs: 1_100, endMs: 1_500 },
+			],
+		},
+		{
+			id: "c2",
+			startMs: 1_550,
+			endMs: 2_000,
+			text: "开始。",
+			words: [{ text: "开始。", startMs: 1_550, endMs: 2_000 }],
+		},
+	];
+	const result = segmentCuesIntoPhrases(cues, []);
+	expect(result.map((cue) => cue.text)).toEqual(["大家好,这里是大喵。", "开始。"]);
+	expect(result[0].words?.every((word) => !word.leadingSpace)).toBe(true);
+
+	const shortPair: CaptionCuePayload[] = [
+		{
+			id: "s1",
+			startMs: 0,
+			endMs: 300,
+			text: "好。",
+			words: [{ text: "好。", startMs: 0, endMs: 300 }],
+		},
+		{
+			id: "s2",
+			startMs: 350,
+			endMs: 650,
+			text: "走。",
+			words: [{ text: "走。", startMs: 350, endMs: 650 }],
+		},
+	];
+	const merged = segmentCuesIntoPhrases(shortPair, []);
+	expect(merged).toHaveLength(1);
+	expect(merged[0].text).toBe("好。走。");
+	expect(merged[0].words?.[1].leadingSpace).toBeUndefined();
+});

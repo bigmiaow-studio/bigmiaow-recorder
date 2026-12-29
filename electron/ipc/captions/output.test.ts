@@ -50,3 +50,27 @@ it("still surfaces missing subtitle output", async () => {
 	await fs.rm(`${output}.srt`);
 	await expect(readWhisperCaptionOutput(output, false)).rejects.toMatchObject({ code: "ENOENT" });
 });
+
+it("reads raw Whisper JSON bytes and reassembles split UTF-8 Chinese characters", async () => {
+	const raw = Buffer.concat([
+		Buffer.from(
+			'{"transcription":[{"offsets":{"from":0,"to":2000},"text":"大喵。","tokens":[{"text":"大","offsets":{"from":0,"to":700}},{"text":"',
+			"utf8",
+		),
+		Buffer.from("e596", "hex"),
+		Buffer.from('","offsets":{"from":700,"to":1300}},{"text":"', "utf8"),
+		Buffer.from("b5", "hex"),
+		Buffer.from(
+			'","offsets":{"from":1300,"to":1900}},{"text":"。","offsets":{"from":1900,"to":2000}}]}]}',
+			"utf8",
+		),
+	]);
+	await fs.writeFile(`${output}.json`, raw);
+	const cues = await readWhisperCaptionOutput(output, true);
+	expect(cues).toHaveLength(1);
+	expect(cues[0].text).toBe("大喵。");
+	expect(cues[0].words).toEqual([
+		{ text: "大", startMs: 0, endMs: 700 },
+		{ text: "喵。", startMs: 700, endMs: 1900 },
+	]);
+});
