@@ -235,6 +235,7 @@ export function resolveCaptionTextCutSelection(
 		return createWholeCueCutSelection(cue);
 	}
 
+	const hasRealWords = hasValidWordTimings(cue.words);
 	const words = normalizeCaptionWords(cue);
 	if (words.length === 0) {
 		return createWholeCueCutSelection(cue);
@@ -252,7 +253,7 @@ export function resolveCaptionTextCutSelection(
 			cutSourceStartMs: cue.startMs,
 			cutSourceEndMs: Math.min(cue.endMs - 1, Math.max(cue.startMs + 1, split.cutEndMs)),
 			remainingText,
-			remainingWords: split.rightWords,
+			remainingWords: hasRealWords ? split.rightWords : [],
 		};
 	}
 
@@ -266,7 +267,7 @@ export function resolveCaptionTextCutSelection(
 			cutSourceStartMs: Math.max(cue.startMs + 1, Math.min(cue.endMs - 1, split.cutStartMs)),
 			cutSourceEndMs: cue.endMs,
 			remainingText,
-			remainingWords: split.leftWords,
+			remainingWords: hasRealWords ? split.leftWords : [],
 		};
 	}
 
@@ -279,7 +280,7 @@ export function resolveCaptionTextCutSelection(
 			cutSourceStartMs: cue.startMs,
 			cutSourceEndMs: Math.min(cue.endMs - 1, Math.max(cue.startMs + 1, split.cutEndMs)),
 			remainingText: rightText,
-			remainingWords: split.rightWords,
+			remainingWords: hasRealWords ? split.rightWords : [],
 		};
 	}
 	if (!rightText) {
@@ -288,7 +289,7 @@ export function resolveCaptionTextCutSelection(
 			cutSourceStartMs: Math.max(cue.startMs + 1, Math.min(cue.endMs - 1, split.cutStartMs)),
 			cutSourceEndMs: cue.endMs,
 			remainingText: leftText,
-			remainingWords: split.leftWords,
+			remainingWords: hasRealWords ? split.leftWords : [],
 		};
 	}
 
@@ -297,7 +298,9 @@ export function resolveCaptionTextCutSelection(
 		split.rightWords.length > 0 && hadBoundarySpace
 			? [{ ...split.rightWords[0], leadingSpace: true }, ...split.rightWords.slice(1)]
 			: split.rightWords;
-	const remainingWords = cleanLeadingSpaces([...split.leftWords, ...rightWithSpace]);
+	const remainingWords = hasRealWords
+		? cleanLeadingSpaces([...split.leftWords, ...rightWithSpace])
+		: [];
 	const remainingText = hadBoundarySpace ? `${leftText} ${rightText}` : `${leftText}${rightText}`;
 
 	return {

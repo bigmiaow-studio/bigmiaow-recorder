@@ -306,4 +306,33 @@ describe("captionEditing", () => {
 			translatedAsr.alternates?.[0].words,
 		);
 	});
+
+	it("preserves explicit cue source in updateCaptionCuesForEditedTarget", () => {
+		const importedCue: CaptionCue = {
+			id: "a",
+			source: "imported",
+			startMs: 1_000,
+			endMs: 2_000,
+			text: "Hello Hello",
+			words: [
+				{ text: "Hello", startMs: 1_000, endMs: 1_500 },
+				{ text: "Hello", startMs: 1_500, endMs: 2_000, leadingSpace: true },
+			],
+		};
+		const wordlessAsrCue: CaptionCue = {
+			id: "b",
+			source: "asr",
+			startMs: 2_000,
+			endMs: 3_000,
+			text: "你们好啊 这个是我的屏幕",
+		};
+		const updated = updateCaptionCuesForEditedTarget(
+			[importedCue, wordlessAsrCue],
+			visibleTarget,
+			"Hi 大家好",
+		);
+		expect(updated[0].source).toBe("imported");
+		expect(updated[1].source).toBe("asr");
+		expect(updated[1].words).toBeUndefined();
+	});
 });

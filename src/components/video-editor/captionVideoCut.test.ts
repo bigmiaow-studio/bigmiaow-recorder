@@ -244,7 +244,7 @@ describe("planCaptionVideoCut", () => {
 		expect(undone?.zoomRegions).toEqual(zoomRegions);
 	});
 
-	it("splits cue into left and right cues on middle deletion and undoes atomically", () => {
+	it("keeps cue in-place on middle deletion and undoes atomically", () => {
 		const clipRegions = [baseClip()];
 		const cue: CaptionCue = {
 			id: "c1",
@@ -262,7 +262,6 @@ describe("planCaptionVideoCut", () => {
 		if (!cut) return;
 
 		let nextClip = 2;
-		let nextCue = 2;
 		const res = planCaptionVideoCut({
 			clipRegions,
 			zoomRegions: [],
@@ -273,7 +272,6 @@ describe("planCaptionVideoCut", () => {
 			cueId: "c1",
 			cutSelection: cut,
 			createClipId: () => `clip-${nextClip++}`,
-			createCueId: () => `c${nextCue++}`,
 		});
 		expect(res.ok).toBe(true);
 		if (!res.ok) return;
@@ -761,5 +759,42 @@ describe("resolveCaptionWordRangeCutSelection", () => {
 		applyCut(0, 0);
 		expect(captions).toHaveLength(0);
 		expect(clips.reduce((sum, clip) => sum + (clip.endMs - clip.startMs), 0)).toBe(6_500);
+	});
+
+	it("does not synthesize words when cutting head, tail, or middle of a word-less ASR cue", () => {
+		const wordlessAsr: CaptionCue = {
+			id: "c-no-words",
+			source: "asr",
+			startMs: 1_000,
+			endMs: 5_000,
+			text: "one two three four",
+		};
+		for (const [start, end] of [
+			[0, 3],
+			[14, 18],
+			[4, 7],
+		] as const) {
+			const sel = resolveCaptionTextCutSelection(wordlessAsr, start, end);
+			expect(sel.kind).not.toBe("unsupported");
+			if (sel.kind === "unsupported" || sel.kind === "whole") continue;
+			expect(sel.remainingWords).toEqual([]);
+			let nextClip = 2;
+			const res = planCaptionVideoCut({
+				clipRegions: [baseClip()],
+				zoomRegions: [],
+				annotationRegions: [],
+				audioRegions: [],
+				sourceAudioTrackSettingsByClip: {},
+				autoCaptions: [wordlessAsr],
+				cueId: wordlessAsr.id,
+				cutSelection: sel,
+				createClipId: () => `clip-${nextClip++}`,
+			});
+			expect(res.ok).toBe(true);
+			if (res.ok) {
+				expect(res.autoCaptions[0].source).toBe("asr");
+				expect(res.autoCaptions[0].words).toBeUndefined();
+			}
+		}
 	});
 });
