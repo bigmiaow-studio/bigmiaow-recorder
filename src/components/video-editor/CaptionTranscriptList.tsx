@@ -18,6 +18,7 @@ import { getCaptionTrackInfo, variants } from "./captionTracks";
 import {
 	type CaptionCutSelection,
 	createWholeCueCutSelection,
+	hasValidWordTimings,
 	resolveCaptionTextCutSelection,
 	resolveCaptionWordRangeCutSelection,
 } from "./captionVideoCut";
@@ -159,7 +160,8 @@ function CueRow({
 	const [editingText, setEditingText] = useState(false);
 	const [inlineTextOverride, setInlineTextOverride] = useState(false);
 	const [dragRange, setDragRange] = useState<{ startIdx: number; endIdx: number } | null>(null);
-	const dragRef = useRef<{ startIdx: number; endIdx: number } | null>(null);
+	const dragRef = useRef<{ startIdx: number; endIdx: number; pointerId: number } | null>(null);
+	const dragCleanupRef = useRef<(() => void) | null>(null);
 	const [shiftAnchor, setShiftAnchor] = useState<number | null>(null);
 	const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 	const [selection, setSelection] = useState<{ start: number; end: number }>({
@@ -171,20 +173,7 @@ function CueRow({
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const cueSource = resolveCaptionCueSource(cue);
 	const allowVideoCut = canCueDriveVideoCut(cue);
-	const validWords = useMemo(
-		() =>
-			Array.isArray(cue.words) &&
-			cue.words.length > 0 &&
-			cue.words.every(
-				(word) =>
-					Boolean(word && typeof word.text === "string") &&
-					word.text.trim().length > 0 &&
-					Number.isFinite(word.startMs) &&
-					Number.isFinite(word.endMs) &&
-					word.endMs > word.startMs,
-			),
-		[cue.words],
-	);
+	const validWords = useMemo(() => hasValidWordTimings(cue.words), [cue.words]);
 	const showWordChips =
 		isSelected &&
 		transcriptMode === "word-cut" &&
@@ -196,6 +185,14 @@ function CueRow({
 	const cancelTextRef = useRef(false);
 	const cancelTimeRef = useRef(false);
 
+	const cancelActiveDrag = useCallback(() => {
+		const cleanup = dragCleanupRef.current;
+		dragCleanupRef.current = null;
+		dragRef.current = null;
+		cleanup?.();
+		setDragRange(null);
+	}, []);
+
 	useEffect(() => {
 		if (!isSelected || transcriptMode !== "word-cut") {
 			setInlineTextOverride(false);
@@ -204,73 +201,108 @@ function CueRow({
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: Reset transient chip gesture state whenever cue identity, word list, or chip visibility changes.
 	useEffect(() => {
-		dragRef.current = null;
-		setDragRange(null);
+		cancelActiveDrag();
 		setShiftAnchor(null);
 		setHoveredIdx(null);
-	}, [cue.id, cue.words, isSelected, showWordChips]);
+	}, [cancelActiveDrag, cue.id, cue.words, isSelected, showWordChips]);
+
+	useEffect(() => () => cancelActiveDrag(), [cancelActiveDrag]);
 
 	const commitWordRangeCut = useCallback(
 		(startIndex: number, endIndex: number) => {
 			if (!onCutVideo || !allowVideoCut || !isOriginalTrack) return;
 			const resolved = resolveCaptionWordRangeCutSelection(cue, startIndex, endIndex);
 			if (resolved.kind === "unsupported") return;
+			onDismissActiveEditor();
 			onCutVideo(cue.id, resolved);
 		},
-		[allowVideoCut, cue, isOriginalTrack, onCutVideo],
+		[allowVideoCut, cue, isOriginalTrack, onCutVideo, onDismissActiveEditor],
+	);
+	const commitWordRangeCutRef = useRef(commitWordRangeCut);
+	commitWordRangeCutRef.current = commitWordRangeCut;
+
+	const startWordDrag = useCallback(
+		(index: number, pointerId: number) => {
+			cancelActiveDrag();
+			const range = { startIdx: index, endIdx: index, pointerId };
+			dragRef.current = range;
+			setDragRange({ startIdx: index, endIdx: index });
+
+			const handlePointerUp = (upEvent: PointerEvent) => {
+				if (upEvent.pointerId !== pointerId) return;
+				const active = dragRef.current;
+				cancelActiveDrag();
+				if (active) {
+					commitWordRangeCutRef.current(active.startIdx, active.endIdx);
+				}
+			};
+			const handlePointerCancel = (cancelEvent: PointerEvent) => {
+				if (cancelEvent.pointerId !== pointerId) return;
+				cancelActiveDrag();
+			};
+			const handleWindowBlur = () => {
+				cancelActiveDrag();
+				setShiftAnchor(null);
+			};
+			const handleKeyDown = (keyEvent: KeyboardEvent) => {
+				if (keyEvent.key !== "Escape") return;
+				cancelActiveDrag();
+				setShiftAnchor(null);
+			};
+
+			window.addEventListener("pointerup", handlePointerUp);
+			window.addEventListener("pointercancel", handlePointerCancel);
+			window.addEventListener("blur", handleWindowBlur);
+			window.addEventListener("keydown", handleKeyDown);
+			dragCleanupRef.current = () => {
+				window.removeEventListener("pointerup", handlePointerUp);
+				window.removeEventListener("pointercancel", handlePointerCancel);
+				window.removeEventListener("blur", handleWindowBlur);
+				window.removeEventListener("keydown", handleKeyDown);
+			};
+		},
+		[cancelActiveDrag],
 	);
 
 	useEffect(() => {
-		if (!dragRange && shiftAnchor === null) return;
-		const handlePointerUp = () => {
-			const active = dragRef.current;
-			if (!active) return;
-			dragRef.current = null;
-			setDragRange(null);
-			commitWordRangeCut(active.startIdx, active.endIdx);
-		};
-		const handlePointerCancel = () => {
-			dragRef.current = null;
-			setDragRange(null);
-		};
+		if (shiftAnchor === null) return;
 		const handleKeyDown = (event: KeyboardEvent) => {
-			if (event.key !== "Escape") return;
-			dragRef.current = null;
-			setDragRange(null);
-			setShiftAnchor(null);
-		};
-		if (dragRange) {
-			window.addEventListener("pointerup", handlePointerUp);
-			window.addEventListener("pointercancel", handlePointerCancel);
-		}
-		window.addEventListener("keydown", handleKeyDown);
-		return () => {
-			if (dragRange) {
-				window.removeEventListener("pointerup", handlePointerUp);
-				window.removeEventListener("pointercancel", handlePointerCancel);
+			if (event.key === "Escape") {
+				setShiftAnchor(null);
 			}
-			window.removeEventListener("keydown", handleKeyDown);
 		};
-	}, [commitWordRangeCut, dragRange, shiftAnchor]);
+		const handleWindowBlur = () => setShiftAnchor(null);
+		window.addEventListener("keydown", handleKeyDown);
+		window.addEventListener("blur", handleWindowBlur);
+		return () => {
+			window.removeEventListener("keydown", handleKeyDown);
+			window.removeEventListener("blur", handleWindowBlur);
+		};
+	}, [shiftAnchor]);
 
+	const wordCount = cue.words?.length ?? 0;
 	const previewRange = useMemo<[number, number] | null>(() => {
+		if (wordCount === 0) return null;
+		let raw: [number, number] | null = null;
 		if (dragRange) {
-			return [
+			raw = [
 				Math.min(dragRange.startIdx, dragRange.endIdx),
 				Math.max(dragRange.startIdx, dragRange.endIdx),
 			];
+		} else if (shiftAnchor !== null && hoveredIdx !== null) {
+			raw = [Math.min(shiftAnchor, hoveredIdx), Math.max(shiftAnchor, hoveredIdx)];
+		} else if (shiftAnchor !== null) {
+			raw = [shiftAnchor, shiftAnchor];
+		} else if (hoveredIdx !== null) {
+			raw = [hoveredIdx, hoveredIdx];
 		}
-		if (shiftAnchor !== null && hoveredIdx !== null) {
-			return [Math.min(shiftAnchor, hoveredIdx), Math.max(shiftAnchor, hoveredIdx)];
-		}
-		if (shiftAnchor !== null) {
-			return [shiftAnchor, shiftAnchor];
-		}
-		if (hoveredIdx !== null) {
-			return [hoveredIdx, hoveredIdx];
-		}
-		return null;
-	}, [dragRange, hoveredIdx, shiftAnchor]);
+		if (!raw || raw[0] < 0 || raw[1] >= wordCount) return null;
+		return raw;
+	}, [dragRange, hoveredIdx, shiftAnchor, wordCount]);
+	const dragStartWord =
+		dragRange && previewRange && cue.words ? cue.words[previewRange[0]] : undefined;
+	const dragEndWord =
+		dragRange && previewRange && cue.words ? cue.words[previewRange[1]] : undefined;
 
 	useEffect(() => {
 		if (!editingText) {
@@ -513,19 +545,24 @@ function CueRow({
 													setShiftAnchor(index);
 													return;
 												}
-												const range = { startIdx: index, endIdx: index };
-												dragRef.current = range;
-												setDragRange(range);
+												startWordDrag(index, event.pointerId);
 											}}
-											onPointerEnter={() => {
+											onPointerEnter={(event) => {
 												setHoveredIdx(index);
-												if (dragRef.current) {
+												if (
+													dragRef.current &&
+													event.pointerId === dragRef.current.pointerId
+												) {
 													const next = {
 														startIdx: dragRef.current.startIdx,
 														endIdx: index,
+														pointerId: dragRef.current.pointerId,
 													};
 													dragRef.current = next;
-													setDragRange(next);
+													setDragRange({
+														startIdx: next.startIdx,
+														endIdx: next.endIdx,
+													});
 												}
 											}}
 											onPointerLeave={() => {
@@ -554,14 +591,12 @@ function CueRow({
 									);
 								})}
 							</div>
-							{dragRange && previewRange && (
+							{dragRange && previewRange && dragStartWord && dragEndWord && (
 								<p className="px-1 text-[10px] text-danger">
 									松手剪掉 {previewRange[1] - previewRange[0] + 1} 个词 (-
-									{(
-										(cue.words[previewRange[1]].endMs -
-											cue.words[previewRange[0]].startMs) /
-										1000
-									).toFixed(2)}
+									{((dragEndWord.endMs - dragStartWord.startMs) / 1000).toFixed(
+										2,
+									)}
 									s) · Esc 取消
 								</p>
 							)}
