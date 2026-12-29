@@ -117,3 +117,111 @@ it("falls back to clean segment text when pre-decoded string tokens contain repl
 	const cues = parseWhisperJsonCues(json);
 	expect(cues).toEqual([{ id: "caption-1", startMs: 0, endMs: 5000, text: "这里是大喵。" }]);
 });
+
+it("keeps timestamps strictly monotonic for mixed tokens with complete prefix and trailing split bytes", () => {
+	const makeToken = (rawBytes: Buffer, from: number, to: number) =>
+		Buffer.concat([
+			Buffer.from('{"text":"', "utf8"),
+			rawBytes,
+			Buffer.from(`","offsets":{"from":${from},"to":${to}}}`, "utf8"),
+		]);
+	const rawJson = Buffer.concat([
+		Buffer.from(
+			'{"transcription":[{"offsets":{"from":1000,"to":3000},"text":"你好喵世界","tokens":[',
+			"utf8",
+		),
+		makeToken(
+			Buffer.concat([Buffer.from("你好", "utf8"), Buffer.from("e596", "hex")]),
+			1000,
+			2000,
+		),
+		Buffer.from(",", "utf8"),
+		makeToken(
+			Buffer.concat([Buffer.from("b5", "hex"), Buffer.from("世界", "utf8")]),
+			2000,
+			3000,
+		),
+		Buffer.from("]}]}", "utf8"),
+	]);
+
+	const cues = parseWhisperJsonCues(rawJson);
+	expect(cues).toHaveLength(1);
+	expect(cues[0].text).toBe("你好喵世界");
+	expect(cues[0].words).toEqual([
+		{ text: "你好", startMs: 1000, endMs: 2000 },
+		{ text: "喵世界", startMs: 2000, endMs: 3000 },
+	]);
+});
+
+it("reassembles 2-byte and 4-byte UTF-8 sequences split across tokens", () => {
+	const makeToken = (rawBytes: Buffer, from: number, to: number) =>
+		Buffer.concat([
+			Buffer.from('{"text":"', "utf8"),
+			rawBytes,
+			Buffer.from(`","offsets":{"from":${from},"to":${to}}}`, "utf8"),
+		]);
+	// é = c3 a9, 😀 = f0 9f 98 80
+	const rawJson = Buffer.concat([
+		Buffer.from(
+			'{"transcription":[{"offsets":{"from":0,"to":1200},"text":"café 😀","tokens":[',
+			"utf8",
+		),
+		makeToken(Buffer.concat([Buffer.from("caf", "utf8"), Buffer.from("c3", "hex")]), 0, 200),
+		Buffer.from(",", "utf8"),
+		makeToken(Buffer.from("a9", "hex"), 200, 400),
+		Buffer.from(",", "utf8"),
+		makeToken(Buffer.from(" ", "utf8"), 400, 500),
+		Buffer.from(",", "utf8"),
+		makeToken(Buffer.from("f09f", "hex"), 500, 800),
+		Buffer.from(",", "utf8"),
+		makeToken(Buffer.from("9880", "hex"), 800, 1200),
+		Buffer.from("]}]}", "utf8"),
+	]);
+
+	const cues = parseWhisperJsonCues(rawJson);
+	expect(cues).toHaveLength(1);
+	expect(cues[0].text).toBe("café 😀");
+	expect(cues[0].words).toEqual([
+		{ text: "café", startMs: 0, endMs: 400 },
+		{ text: "😀", startMs: 500, endMs: 1200, leadingSpace: true },
+	]);
+});
+
+it("flushes malformed bytes and falls back cleanly to segment text when special tokens interrupt split bytes", () => {
+	const makeToken = (rawBytes: Buffer | string, from: number, to: number) =>
+		Buffer.concat([
+			Buffer.from('{"text":"', "utf8"),
+			Buffer.isBuffer(rawBytes) ? rawBytes : Buffer.from(rawBytes, "utf8"),
+			Buffer.from(`","offsets":{"from":${from},"to":${to}}}`, "utf8"),
+		]);
+
+	const malformedJson = Buffer.concat([
+		Buffer.from(
+			'{"transcription":[{"offsets":{"from":0,"to":2000},"text":"你好","tokens":[',
+			"utf8",
+		),
+		makeToken(Buffer.from("80c0ff", "hex"), 0, 500),
+		Buffer.from(",", "utf8"),
+		makeToken(Buffer.from("e080", "hex"), 500, 900),
+		Buffer.from(",", "utf8"),
+		makeToken("好", 900, 2000),
+		Buffer.from("]}]}", "utf8"),
+	]);
+	const malformedCues = parseWhisperJsonCues(malformedJson);
+	expect(malformedCues).toEqual([{ id: "caption-1", startMs: 0, endMs: 2000, text: "你好" }]);
+
+	const interruptedJson = Buffer.concat([
+		Buffer.from(
+			'{"transcription":[{"offsets":{"from":0,"to":2000},"text":"大喵","tokens":[',
+			"utf8",
+		),
+		makeToken("大", 0, 1000),
+		Buffer.from(",", "utf8"),
+		makeToken(Buffer.from("e596", "hex"), 1000, 1800),
+		Buffer.from(",", "utf8"),
+		makeToken("[_TT_100]", 2000, 2000),
+		Buffer.from("]}]}", "utf8"),
+	]);
+	const interruptedCues = parseWhisperJsonCues(interruptedJson);
+	expect(interruptedCues).toEqual([{ id: "caption-1", startMs: 0, endMs: 2000, text: "大喵" }]);
+});

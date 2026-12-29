@@ -136,7 +136,7 @@ function reassembleSplitUtf8Tokens(tokens: unknown): unknown {
 
 		if (completeLen > 0) {
 			const emittedStart = carryStartMs ?? tokenFrom;
-			const emittedEnd = tokenTo ?? emittedStart;
+			const emittedEnd = tokenTo ?? lastEndMs ?? emittedStart;
 			output.push({
 				...tokenData,
 				text: combined.subarray(0, completeLen).toString("utf8"),
@@ -149,7 +149,7 @@ function reassembleSplitUtf8Tokens(tokens: unknown): unknown {
 
 		if (completeLen < combined.length) {
 			carryBytes = combined.subarray(completeLen);
-			carryStartMs = completeLen > 0 ? tokenFrom : (carryStartMs ?? tokenFrom);
+			carryStartMs = completeLen > 0 ? (tokenTo ?? tokenFrom) : (carryStartMs ?? tokenFrom);
 		} else {
 			carryBytes = Buffer.alloc(0);
 		}
