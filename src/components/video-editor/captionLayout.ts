@@ -190,7 +190,8 @@ export function flattenCaptionWords(cues: CaptionCue[]) {
 			const leadingSpace =
 				wordIndex === 0
 					? flattened.length > 0 && startsMergedCue
-					: (word.leadingSpace ?? true);
+					: (word.leadingSpace ??
+						needsJoinSpace(sourceWords[wordIndex - 1].text, word.text));
 
 			flattened.push({
 				cueId: cue.id,
@@ -209,6 +210,23 @@ export function flattenCaptionWords(cues: CaptionCue[]) {
 	});
 
 	return flattened;
+}
+
+const UNSPACED_SCRIPT =
+	/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
+function boundaryChar(text: string, side: "start" | "end"): string {
+	const chars = Array.from(text.trim());
+	if (chars.length === 0) return "";
+	const ordered = side === "start" ? chars : chars.reverse();
+	return ordered.find((char) => !/[\s\p{P}]/u.test(char)) ?? ordered[0];
+}
+
+function needsJoinSpace(leftText: string, rightText: string): boolean {
+	const leftEdge = boundaryChar(leftText, "end");
+	const rightEdge = boundaryChar(rightText, "start");
+	if (!leftEdge || !rightEdge) return false;
+	return !UNSPACED_SCRIPT.test(leftEdge) && !UNSPACED_SCRIPT.test(rightEdge);
 }
 
 function getCaptionAnimationState(

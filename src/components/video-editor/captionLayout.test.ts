@@ -459,3 +459,30 @@ it("preparing Reveal does not add transcript measurements beyond line layout", (
 	};
 	expect(measurements("reveal")).toEqual(measurements("classic"));
 });
+
+it("preserves tight Chinese spacing while defaulting word-less English text joins to spaces", () => {
+	const zhWords = flattenCaptionWords([
+		{
+			id: "zh",
+			startMs: 0,
+			endMs: 1_500,
+			text: "这里是大喵。",
+			words: [
+				{ text: "这里", startMs: 0, endMs: 500 },
+				{ text: "是", startMs: 500, endMs: 800 },
+				{ text: "大喵。", startMs: 800, endMs: 1_500 },
+			],
+		},
+	]);
+	expect(zhWords.map((word) => word.leadingSpace)).toEqual([false, false, false]);
+
+	const enWords = flattenCaptionWords([
+		{
+			id: "en",
+			startMs: 0,
+			endMs: 1_000,
+			text: "hello world",
+		},
+	]);
+	expect(enWords.map((word) => word.leadingSpace)).toEqual([false, true]);
+});

@@ -70,6 +70,22 @@ interface CaptionPiece {
 }
 
 const SENTENCE_END = /[.?!…。！？]$/;
+const UNSPACED_SCRIPT =
+	/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
+function edgeChar(text: string, side: "start" | "end"): string {
+	const chars = Array.from(text.trim());
+	if (chars.length === 0) return "";
+	const ordered = side === "start" ? chars : chars.reverse();
+	return ordered.find((char) => !/[\s\p{P}]/u.test(char)) ?? ordered[0];
+}
+
+function needsJoinSpace(leftText: string, rightText: string): boolean {
+	const leftEdge = edgeChar(leftText, "end");
+	const rightEdge = edgeChar(rightText, "start");
+	if (!leftEdge || !rightEdge) return false;
+	return !UNSPACED_SCRIPT.test(leftEdge) && !UNSPACED_SCRIPT.test(rightEdge);
+}
 /** Closing quotes/brackets that can trail terminal punctuation, e.g. `said."` */
 const TRAILING_CLOSERS = /[\p{Pe}\p{Pf}"'>]+$/u;
 
@@ -122,9 +138,14 @@ function flattenWords(cues: CaptionCuePayload[]): CaptionWordPayload[] {
 	for (const cue of cues) {
 		const words = (cue.words ?? []) as CaptionWordPayload[];
 		words.forEach((word, index) => {
-			// A new cue continues the speech, so its first word leads with a space.
+			// Preserve explicit spacing; across cue joins only synthesize a space between
+			// spaced-script words so CJK/Thai/Lao/Khmer/Myanmar words stay tight.
 			const leadingSpace =
-				stream.length > 0 && (index === 0 ? true : word.leadingSpace !== false);
+				stream.length > 0 &&
+				(index === 0
+					? word.leadingSpace === true ||
+						needsJoinSpace(stream[stream.length - 1].text, word.text)
+					: word.leadingSpace === true);
 			stream.push({
 				text: word.text,
 				startMs: word.startMs,
@@ -277,11 +298,17 @@ function mergeTwoCues(left: CaptionCuePayload, right: CaptionCuePayload): Captio
 	const leftWords = Array.isArray(left.words) ? (left.words as CaptionWordPayload[]) : [];
 	const rightWords = Array.isArray(right.words) ? (right.words as CaptionWordPayload[]) : [];
 	if (leftWords.length > 0 && rightWords.length > 0) {
-		// The right cue's first word started its own phrase (no leading space) — restore it.
+		const addJoinSpace =
+			rightWords[0].leadingSpace === true ||
+			needsJoinSpace(leftWords[leftWords.length - 1].text, rightWords[0].text);
 		const joined = normalizePhraseWords([
 			...leftWords,
 			...rightWords.map((word, index) =>
-				index === 0 ? { ...word, leadingSpace: true } : word,
+				index === 0
+					? addJoinSpace
+						? { ...word, leadingSpace: true }
+						: { text: word.text, startMs: word.startMs, endMs: word.endMs }
+					: word,
 			),
 		]);
 		return {
@@ -292,11 +319,12 @@ function mergeTwoCues(left: CaptionCuePayload, right: CaptionCuePayload): Captio
 			words: joined,
 		};
 	}
+	const separator = needsJoinSpace(left.text, right.text) ? " " : "";
 	return {
 		id: left.id,
 		startMs: left.startMs,
 		endMs: right.endMs,
-		text: `${left.text} ${right.text}`.trim(),
+		text: `${left.text}${separator}${right.text}`.trim(),
 	};
 }
 
