@@ -305,7 +305,7 @@ export function resolveCaptionTextCutSelection(
 	};
 }
 
-function hasValidWordTimings(words: CaptionCue["words"]): words is CaptionCueWord[] {
+export function hasValidWordTimings(words: CaptionCue["words"]): words is CaptionCueWord[] {
 	return (
 		Array.isArray(words) &&
 		words.length > 0 &&
