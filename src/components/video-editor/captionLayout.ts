@@ -94,6 +94,8 @@ function splitCaptionWordsFromText(text: string) {
 					cueWordIndex: words.length,
 					text: word,
 					forcedBreakBefore: lineIndex > 0 && wordIndex === 0,
+					// Tokens from split(/\s+/) came from explicit whitespace in cue.text.
+					...(wordIndex > 0 ? { leadingSpace: true } : {}),
 				});
 			});
 	});
@@ -112,7 +114,9 @@ function splitCaptionWords(cue: CaptionCue) {
 				cueWordIndex,
 				text: word.text.trim(),
 				forcedBreakBefore: false,
-				leadingSpace: Boolean(word.leadingSpace),
+				...(typeof word.leadingSpace === "boolean"
+					? { leadingSpace: word.leadingSpace }
+					: {}),
 				startMs: word.startMs,
 				endMs: word.endMs,
 			}))
