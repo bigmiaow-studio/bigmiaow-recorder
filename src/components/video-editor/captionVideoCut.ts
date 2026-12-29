@@ -40,10 +40,8 @@ export type CaptionCutSelection =
 			kind: "middle";
 			cutSourceStartMs: number;
 			cutSourceEndMs: number;
-			leftText: string;
-			leftWords: CaptionCueWord[];
-			rightText: string;
-			rightWords: CaptionCueWord[];
+			remainingText: string;
+			remainingWords: CaptionCueWord[];
 	  };
 
 export type CaptionCutSelectionResolution =
@@ -294,14 +292,20 @@ export function resolveCaptionTextCutSelection(
 		};
 	}
 
+	const hadBoundarySpace = /\s/.test(text[selStart - 1] ?? "") || /\s/.test(text[selEnd] ?? "");
+	const rightWithSpace =
+		split.rightWords.length > 0 && hadBoundarySpace
+			? [{ ...split.rightWords[0], leadingSpace: true }, ...split.rightWords.slice(1)]
+			: split.rightWords;
+	const remainingWords = cleanLeadingSpaces([...split.leftWords, ...rightWithSpace]);
+	const remainingText = hadBoundarySpace ? `${leftText} ${rightText}` : `${leftText}${rightText}`;
+
 	return {
 		kind: "middle",
 		cutSourceStartMs: Math.max(cue.startMs + 1, Math.min(cue.endMs - 2, split.cutStartMs)),
 		cutSourceEndMs: Math.min(cue.endMs - 1, Math.max(split.cutStartMs + 1, split.cutEndMs)),
-		leftText,
-		leftWords: split.leftWords,
-		rightText,
-		rightWords: split.rightWords,
+		remainingText,
+		remainingWords,
 	};
 }
 
@@ -385,10 +389,8 @@ export function resolveCaptionWordRangeCutSelection(
 		};
 	}
 
-	const leftWords = cleanLeadingSpaces(words.slice(0, lo));
-	const rightWords = cleanLeadingSpaces(words.slice(hi + 1));
-	const leftText = captionWordsToText(leftWords);
-	const rightText = captionWordsToText(rightWords);
+	const remainingWords = cleanLeadingSpaces([...words.slice(0, lo), ...words.slice(hi + 1)]);
+	const remainingText = captionWordsToText(remainingWords);
 	const cutSourceStartMs = Math.max(
 		cue.startMs + 1,
 		Math.min(cue.endMs - 2, Math.round(words[lo].startMs)),
@@ -397,17 +399,15 @@ export function resolveCaptionWordRangeCutSelection(
 		cue.endMs - 1,
 		Math.max(cutSourceStartMs + 1, Math.round(words[hi].endMs)),
 	);
-	if (!leftText || !rightText || cutSourceEndMs <= cutSourceStartMs) {
+	if (!remainingText || cutSourceEndMs <= cutSourceStartMs) {
 		return { kind: "unsupported", reason: "empty" };
 	}
 	return {
 		kind: "middle",
 		cutSourceStartMs,
 		cutSourceEndMs,
-		leftText,
-		leftWords,
-		rightText,
-		rightWords,
+		remainingText,
+		remainingWords,
 	};
 }
 
@@ -551,7 +551,6 @@ export function planCaptionVideoCut(params: PlanCaptionVideoCutParams): PlanCapt
 		cueId,
 		cutSelection,
 		createClipId,
-		createCueId = () => `caption-${globalThis.crypto.randomUUID()}`,
 	} = params;
 
 	const cue = autoCaptions.find((item) => item.id === cueId);
@@ -712,44 +711,24 @@ export function planCaptionVideoCut(params: PlanCaptionVideoCutParams): PlanCapt
 			};
 		});
 	} else {
-		nextCaptions = autoCaptions.flatMap((item) => {
-			if (item.id !== cueId) return [item];
-			const leftEndMs = Math.max(
-				item.startMs + 1,
-				Math.min(
-					item.endMs - 1,
-					cutSelection.leftWords[cutSelection.leftWords.length - 1]?.endMs ??
-						cutSelection.cutSourceStartMs,
-				),
+		// Keep middle-word deletions inside the same caption cue (no auto-splitting)
+		// until all words in the cue are removed.
+		nextCaptions = autoCaptions.map((item) => {
+			if (item.id !== cueId) return item;
+			const nextWords = clampWordsToRange(
+				cutSelection.remainingWords,
+				item.startMs,
+				item.endMs,
 			);
-			const rightStartMs = Math.min(
-				item.endMs - 1,
-				Math.max(
-					leftEndMs,
-					cutSelection.rightWords[0]?.startMs ?? cutSelection.cutSourceEndMs,
-				),
-			);
-			const leftWords = clampWordsToRange(cutSelection.leftWords, item.startMs, leftEndMs);
-			const rightWords = clampWordsToRange(cutSelection.rightWords, rightStartMs, item.endMs);
-			const leftCue: CaptionCue = {
-				...retimedAlternates(item, item.startMs, leftEndMs),
+			return {
+				...retimedAlternates(item, item.startMs, item.endMs),
 				...(item.source ? { source: item.source } : {}),
 				id: item.id,
 				startMs: item.startMs,
-				endMs: leftEndMs,
-				text: cutSelection.leftText,
-				...(leftWords.length > 0 ? { words: leftWords } : {}),
-			};
-			const rightCue: CaptionCue = {
-				...retimedAlternates(item, rightStartMs, item.endMs),
-				...(item.source ? { source: item.source } : {}),
-				id: createCueId(),
-				startMs: rightStartMs,
 				endMs: item.endMs,
-				text: cutSelection.rightText,
-				...(rightWords.length > 0 ? { words: rightWords } : {}),
+				text: cutSelection.remainingText,
+				...(nextWords.length > 0 ? { words: nextWords } : {}),
 			};
-			return [leftCue, rightCue];
 		});
 	}
 
