@@ -210,6 +210,7 @@ export function updateCaptionCuesForEditedTarget(
 
 		return {
 			id: cue.id,
+			...(cue.source ? { source: cue.source } : {}),
 			...(cue.alternates ? { language: cue.language, alternates: cue.alternates } : {}),
 			startMs: cue.startMs,
 			endMs: cue.endMs,
