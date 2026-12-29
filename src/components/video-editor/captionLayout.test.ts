@@ -460,7 +460,7 @@ it("preparing Reveal does not add transcript measurements beyond line layout", (
 	expect(measurements("reveal")).toEqual(measurements("classic"));
 });
 
-it("infers omitted leadingSpace for word streams while preserving explicit spaces in word-less text", () => {
+it("treats omitted leadingSpace on cue.words as no space while preserving explicit spaces in word-less text", () => {
 	const zhWords = flattenCaptionWords([
 		{
 			id: "zh",
@@ -476,19 +476,32 @@ it("infers omitted leadingSpace for word streams while preserving explicit space
 	]);
 	expect(zhWords.map((word) => word.leadingSpace)).toEqual([false, false, false]);
 
-	const enTimedWords = flattenCaptionWords([
+	const mixedHyphenWords = flattenCaptionWords([
 		{
-			id: "en-timed",
+			id: "mixed-hyphen",
 			startMs: 0,
-			endMs: 1_000,
-			text: "hello world",
+			endMs: 1_500,
+			text: "这里有 foo-bar 和 2026-12-28",
 			words: [
-				{ text: "hello", startMs: 0, endMs: 500 },
-				{ text: "world", startMs: 500, endMs: 1_000 },
+				{ text: "这里有", startMs: 0, endMs: 400 },
+				{ text: "foo-", startMs: 400, endMs: 650, leadingSpace: true },
+				{ text: "bar", startMs: 650, endMs: 900 },
+				{ text: "和", startMs: 900, endMs: 1_000, leadingSpace: true },
+				{ text: "2026-", startMs: 1_000, endMs: 1_200, leadingSpace: true },
+				{ text: "12-", startMs: 1_200, endMs: 1_350 },
+				{ text: "28", startMs: 1_350, endMs: 1_500 },
 			],
 		},
 	]);
-	expect(enTimedWords.map((word) => word.leadingSpace)).toEqual([false, true]);
+	expect(mixedHyphenWords.map((word) => word.leadingSpace)).toEqual([
+		false,
+		true,
+		false,
+		true,
+		true,
+		false,
+		false,
+	]);
 
 	const mixedTextOnly = flattenCaptionWords([
 		{
