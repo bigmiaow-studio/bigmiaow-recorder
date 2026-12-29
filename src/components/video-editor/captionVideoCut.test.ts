@@ -77,14 +77,14 @@ describe("resolveCaptionTextCutSelection", () => {
 		}
 	});
 
-	it("detects middle cut and splits remaining left/right parts", () => {
+	it("detects middle cut and keeps remaining text in one cue", () => {
 		const res = resolveCaptionTextCutSelection(zhCue, 1, 4); // "大家好"
 		expect(res.kind).toBe("middle");
 		if (res.kind === "middle") {
 			expect(res.cutSourceStartMs).toBe(2_400);
 			expect(res.cutSourceEndMs).toBe(3_600);
-			expect(res.leftText).toBe("嗯");
-			expect(res.rightText).toBe("今天测试");
+			expect(res.remainingText).toBe("嗯今天测试");
+			expect(res.remainingWords.map((w) => w.text)).toEqual(["嗯", "今天测试"]);
 		}
 	});
 
@@ -117,8 +117,7 @@ describe("detectPureTextDeletionCut", () => {
 		const mid = detectPureTextDeletionCut(zhCue, "今天演示鹿瓶工具");
 		expect(mid?.kind).toBe("middle");
 		if (mid?.kind === "middle") {
-			expect(mid.leftText).toBe("今天演示");
-			expect(mid.rightText).toBe("鹿瓶工具");
+			expect(mid.remainingText).toBe("今天演示鹿瓶工具");
 			expect(mid.cutSourceStartMs).toBe(2_000);
 			expect(mid.cutSourceEndMs).toBe(2_500);
 		}
@@ -279,18 +278,16 @@ describe("planCaptionVideoCut", () => {
 		expect(res.ok).toBe(true);
 		if (!res.ok) return;
 		expect(res.cutDurationMs).toBe(600);
-		expect(res.autoCaptions).toHaveLength(2);
+		expect(res.autoCaptions).toHaveLength(1);
 		expect(res.autoCaptions[0]).toMatchObject({
 			id: "c1",
 			startMs: 1_000,
-			endMs: 2_200,
-			text: "大家好",
-		});
-		expect(res.autoCaptions[1]).toMatchObject({
-			id: "c2",
-			startMs: 2_800,
 			endMs: 5_000,
-			text: "今天测试",
+			text: "大家好今天测试",
+			words: [
+				{ text: "大家好", startMs: 1_000, endMs: 2_200 },
+				{ text: "今天测试", startMs: 2_800, endMs: 5_000 },
+			],
 		});
 
 		const stack = createEditorHistoryStack();
@@ -493,9 +490,10 @@ describe("planCaptionVideoCut", () => {
 		});
 		expect(midRes.ok).toBe(true);
 		if (midRes.ok) {
-			expect(midRes.autoCaptions).toHaveLength(2);
+			expect(midRes.autoCaptions).toHaveLength(1);
+			expect(midRes.autoCaptions[0].id).toBe("c1");
 			expect(midRes.autoCaptions[0].source).toBe("asr");
-			expect(midRes.autoCaptions[1].source).toBe("asr");
+			expect(midRes.autoCaptions[0].text).toBe("um world");
 		}
 	});
 });
@@ -570,10 +568,11 @@ describe("resolveCaptionWordRangeCutSelection", () => {
 			kind: "middle",
 			cutSourceStartMs: 1_500,
 			cutSourceEndMs: 2_700,
-			leftText: "大家好",
-			leftWords: [{ text: "大家好", startMs: 500, endMs: 1_500 }],
-			rightText: "大喵",
-			rightWords: [{ text: "大喵", startMs: 2_700, endMs: 4_000 }],
+			remainingText: "大家好大喵",
+			remainingWords: [
+				{ text: "大家好", startMs: 500, endMs: 1_500 },
+				{ text: "大喵", startMs: 2_700, endMs: 4_000 },
+			],
 		});
 	});
 
@@ -596,10 +595,11 @@ describe("resolveCaptionWordRangeCutSelection", () => {
 			kind: "middle",
 			cutSourceStartMs: 1_400,
 			cutSourceEndMs: 2_900,
-			leftText: "um",
-			leftWords: [{ text: "um", startMs: 1_000, endMs: 1_400 }],
-			rightText: "world",
-			rightWords: [{ text: "world", startMs: 2_900, endMs: 4_000 }],
+			remainingText: "um world",
+			remainingWords: [
+				{ text: "um", startMs: 1_000, endMs: 1_400 },
+				{ text: "world", startMs: 2_900, endMs: 4_000, leadingSpace: true },
+			],
 		});
 	});
 
@@ -685,9 +685,13 @@ describe("resolveCaptionWordRangeCutSelection", () => {
 		if (!result.ok) return;
 
 		expect(result.cutDurationMs).toBe(1_200);
-		expect(result.autoCaptions).toHaveLength(2);
-		expect(result.autoCaptions[0].text).toBe("大家好");
-		expect(result.autoCaptions[1].text).toBe("大喵");
+		expect(result.autoCaptions).toHaveLength(1);
+		expect(result.autoCaptions[0].id).toBe(zhWordsCue.id);
+		expect(result.autoCaptions[0].text).toBe("大家好大喵");
+		expect(result.autoCaptions[0].words).toEqual([
+			{ text: "大家好", startMs: 500, endMs: 1_500 },
+			{ text: "大喵", startMs: 2_700, endMs: 4_000 },
+		]);
 
 		const stack = createEditorHistoryStack();
 		const before: EditorHistorySnapshot = {
@@ -714,5 +718,48 @@ describe("resolveCaptionWordRangeCutSelection", () => {
 		const undone = undoEditorHistoryStack(stack, after);
 		expect(undone?.clipRegions).toEqual(clipRegions);
 		expect(undone?.autoCaptions).toEqual([zhWordsCue]);
+	});
+
+	it("keeps a cue intact across consecutive word cuts until the last word is deleted", () => {
+		let clips = [baseClip()];
+		let captions = [zhWordsCue];
+		let nextClip = 2;
+		const applyCut = (startIdx: number, endIdx: number) => {
+			const sel = resolveCaptionWordRangeCutSelection(captions[0], startIdx, endIdx);
+			expect(sel.kind).not.toBe("unsupported");
+			if (sel.kind === "unsupported") return;
+			const res = planCaptionVideoCut({
+				clipRegions: clips,
+				zoomRegions: [],
+				annotationRegions: [],
+				audioRegions: [],
+				sourceAudioTrackSettingsByClip: {},
+				autoCaptions: captions,
+				cueId: captions[0].id,
+				cutSelection: sel,
+				createClipId: () => `clip-${nextClip++}`,
+			});
+			expect(res.ok).toBe(true);
+			if (!res.ok) return;
+			clips = res.clipRegions;
+			captions = res.autoCaptions;
+		};
+
+		// Remove middle word "这里" -> stays 1 cue
+		applyCut(1, 1);
+		expect(captions).toHaveLength(1);
+		expect(captions[0].text).toBe("大家好是大喵");
+		// Remove middle word "是" -> stays 1 cue
+		applyCut(1, 1);
+		expect(captions).toHaveLength(1);
+		expect(captions[0].text).toBe("大家好大喵");
+		// Remove head word "大家好" -> stays 1 cue
+		applyCut(0, 0);
+		expect(captions).toHaveLength(1);
+		expect(captions[0].text).toBe("大喵");
+		// Remove final word "大喵" -> whole cue and its video segment removed
+		applyCut(0, 0);
+		expect(captions).toHaveLength(0);
+		expect(clips.reduce((sum, clip) => sum + (clip.endMs - clip.startMs), 0)).toBe(6_500);
 	});
 });

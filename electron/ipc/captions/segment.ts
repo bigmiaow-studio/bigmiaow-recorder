@@ -30,7 +30,11 @@ const DEFAULT_SPLIT_SILENCE_MS = 1_500;
 /** Padding (ms) kept around each phrase so captions don't feel clipped. */
 const DEFAULT_EDGE_PAD_MS = 80;
 /** Safety cap: a phrase with no sentence end and no pause is split once it gets this long. */
-const DEFAULT_MAX_PHRASE_MS = 12_000;
+const DEFAULT_MAX_PHRASE_MS = 5_000;
+const DEFAULT_MAX_CJK_CHARS = 16;
+const DEFAULT_MIN_CJK_CLAUSE_CHARS = 6;
+const DEFAULT_MAX_LATIN_CHARS = 60;
+const DEFAULT_MIN_LATIN_CLAUSE_CHARS = 28;
 
 /**
  * A caption shorter than this (ms) is "too quick" and may be merged with an adjacent short
@@ -52,6 +56,14 @@ export interface SegmentOptions {
 	edgePadMs?: number;
 	/** Safety cap (ms) that splits a punctuation-less, pause-less runaway phrase. */
 	maxPhraseMs?: number;
+	/** Soft max content characters per unspaced CJK/Thai/etc. cue. */
+	maxCjkChars?: number;
+	/** Min content characters before breaking at clause punctuation in unspaced scripts. */
+	minCjkClauseChars?: number;
+	/** Soft max characters per spaced-script (e.g. English) cue. */
+	maxLatinChars?: number;
+	/** Min characters before breaking at clause punctuation in spaced scripts. */
+	minLatinClauseChars?: number;
 	/** A caption shorter than this (ms) may be merged with an adjacent short caption. */
 	minCaptionMs?: number;
 	/** Only merge short captions separated by at most this gap (ms). */
@@ -70,6 +82,7 @@ interface CaptionPiece {
 }
 
 const SENTENCE_END = /[.?!…。！？]$/;
+const CLAUSE_END = /[,，;；、:：]$/;
 const UNSPACED_SCRIPT =
 	/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 
@@ -125,6 +138,83 @@ export function endsSentence(text: string): boolean {
 		return false;
 	}
 	return !isAbbreviation(text);
+}
+
+function endsClause(text: string): boolean {
+	const trimmed = text.trim().replace(TRAILING_CLOSERS, "").trim();
+	if (!CLAUSE_END.test(trimmed)) {
+		return false;
+	}
+	return !isAbbreviation(text);
+}
+
+function isUnspacedText(text: string): boolean {
+	return UNSPACED_SCRIPT.test(text);
+}
+
+function measurePhraseLength(words: CaptionWordPayload[], unspaced: boolean): number {
+	const text = buildCaptionTextFromWords(words);
+	return unspaced ? text.replace(/[\s\p{P}]/gu, "").length : text.length;
+}
+
+/**
+ * Split an overly long phrase into balanced word-boundary chunks without
+ * breaking inside a word or leaving tiny orphan stubs when avoidable.
+ */
+function splitLongPhraseWords(
+	phraseWords: CaptionWordPayload[],
+	maxCjkChars: number,
+	maxLatinChars: number,
+): CaptionWordPayload[][] {
+	if (phraseWords.length <= 1) {
+		return [phraseWords];
+	}
+	const unspaced = isUnspacedText(buildCaptionTextFromWords(phraseWords));
+	const maxChars = unspaced ? maxCjkChars : maxLatinChars;
+	if (measurePhraseLength(phraseWords, unspaced) <= maxChars) {
+		return [phraseWords];
+	}
+
+	const chunks: CaptionWordPayload[][] = [];
+	let remaining = phraseWords;
+
+	while (remaining.length > 1 && measurePhraseLength(remaining, unspaced) > maxChars) {
+		const totalChars = measurePhraseLength(remaining, unspaced);
+		const chunksNeeded = Math.max(2, Math.ceil(totalChars / maxChars));
+		const targetChars = totalChars / chunksNeeded;
+
+		let bestWithinLimitK = -1;
+		let bestWithinLimitScore = Number.NEGATIVE_INFINITY;
+		let bestFallbackK = 1;
+		let bestFallbackScore = Number.NEGATIVE_INFINITY;
+
+		for (let k = 1; k < remaining.length; k += 1) {
+			const leftChars = measurePhraseLength(remaining.slice(0, k), unspaced);
+			const rightChars = measurePhraseLength(remaining.slice(k), unspaced);
+			const gapMs = Math.max(0, remaining[k].startMs - remaining[k - 1].endMs);
+			const pauseBonus = Math.min(gapMs, 300) / 60;
+			const orphanPenalty = leftChars < 3 || rightChars < 3 ? 4 : 0;
+			const score = -Math.abs(leftChars - targetChars) + pauseBonus - orphanPenalty;
+
+			if (leftChars <= maxChars && score > bestWithinLimitScore) {
+				bestWithinLimitScore = score;
+				bestWithinLimitK = k;
+			}
+			if (score > bestFallbackScore) {
+				bestFallbackScore = score;
+				bestFallbackK = k;
+			}
+		}
+
+		const splitAt = bestWithinLimitK > 0 ? bestWithinLimitK : bestFallbackK;
+		chunks.push(remaining.slice(0, splitAt));
+		remaining = remaining.slice(splitAt);
+	}
+
+	if (remaining.length > 0) {
+		chunks.push(remaining);
+	}
+	return chunks;
 }
 
 /** Every cue carries usable word timing, so we can segment on the word stream. */
@@ -333,6 +423,7 @@ interface MergeOptions {
 	mergeGapMs: number;
 	maxMergedMs: number;
 	maxMergedChars: number;
+	maxCjkChars: number;
 }
 
 /**
@@ -357,14 +448,18 @@ function mergeShortAdjacentCaptions(
 		const nextDurationMs = next.endMs - next.startMs;
 		const gapMs = next.startMs - group.endMs;
 		const combinedDurationMs = next.endMs - group.startMs;
-		const combinedChars = group.text.length + next.text.length + 1;
+		const unspaced = isUnspacedText(`${group.text}${next.text}`);
+		const combinedChars = unspaced
+			? `${group.text}${next.text}`.replace(/[\s\p{P}]/gu, "").length
+			: group.text.length + next.text.length + 1;
+		const maxAllowedChars = unspaced ? options.maxCjkChars : options.maxMergedChars;
 
 		const canMerge =
 			groupDurationMs < options.minCaptionMs &&
 			nextDurationMs < options.minCaptionMs &&
 			gapMs <= options.mergeGapMs &&
 			combinedDurationMs <= options.maxMergedMs &&
-			combinedChars <= options.maxMergedChars;
+			combinedChars <= maxAllowedChars;
 
 		if (canMerge) {
 			group = mergeTwoCues(group, next);
@@ -396,11 +491,16 @@ export function segmentCuesIntoPhrases(
 	const splitSilenceMs = options.splitSilenceMs ?? DEFAULT_SPLIT_SILENCE_MS;
 	const edgePadMs = options.edgePadMs ?? DEFAULT_EDGE_PAD_MS;
 	const maxPhraseMs = options.maxPhraseMs ?? DEFAULT_MAX_PHRASE_MS;
+	const maxCjkChars = options.maxCjkChars ?? DEFAULT_MAX_CJK_CHARS;
+	const minCjkClauseChars = options.minCjkClauseChars ?? DEFAULT_MIN_CJK_CLAUSE_CHARS;
+	const maxLatinChars = options.maxLatinChars ?? DEFAULT_MAX_LATIN_CHARS;
+	const minLatinClauseChars = options.minLatinClauseChars ?? DEFAULT_MIN_LATIN_CLAUSE_CHARS;
 	const mergeOptions: MergeOptions = {
 		minCaptionMs: options.minCaptionMs ?? DEFAULT_MIN_CAPTION_MS,
 		mergeGapMs: options.mergeGapMs ?? DEFAULT_MERGE_GAP_MS,
 		maxMergedMs: options.maxMergedMs ?? DEFAULT_MAX_MERGED_MS,
 		maxMergedChars: options.maxMergedChars ?? DEFAULT_MAX_MERGED_CHARS,
+		maxCjkChars,
 	};
 
 	if (cues.length === 0) {
@@ -455,8 +555,13 @@ export function segmentCuesIntoPhrases(
 
 		const gapMs = next.startMs - word.endMs;
 		const phraseDurationMs = word.endMs - current[0].startMs;
+		const currentText = buildCaptionTextFromWords(current);
+		const unspaced = isUnspacedText(currentText);
+		const currentLength = measurePhraseLength(current, unspaced);
 		const shouldBreak =
 			endsSentence(word.text) ||
+			(endsClause(word.text) &&
+				currentLength >= (unspaced ? minCjkClauseChars : minLatinClauseChars)) ||
 			gapMs >= pauseMs ||
 			// Only consult acoustic silence when there's a real gap between the words. When
 			// consecutive words overlap or abut (gapMs <= 0) a silence interval spanning that
@@ -473,7 +578,11 @@ export function segmentCuesIntoPhrases(
 		phrases.push(current);
 	}
 
-	const pieces: CaptionPiece[] = phrases
+	const balancedPhrases = phrases.flatMap((words) =>
+		splitLongPhraseWords(words, maxCjkChars, maxLatinChars),
+	);
+
+	const pieces: CaptionPiece[] = balancedPhrases
 		.map((words) => {
 			const phraseWords = normalizePhraseWords(words);
 			return {

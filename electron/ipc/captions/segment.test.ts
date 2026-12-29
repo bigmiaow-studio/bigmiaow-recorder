@@ -463,3 +463,84 @@ it("keeps Chinese words tightly joined without inserting spurious spaces across 
 	expect(merged[0].text).toBe("好。走。");
 	expect(merged[0].words?.[1].leadingSpace).toBeUndefined();
 });
+
+it("splits long Chinese sentences at commas and balanced word boundaries", () => {
+	const cues: CaptionCuePayload[] = [
+		{
+			id: "c1",
+			startMs: 460,
+			endMs: 9_290,
+			text: "大家好,这里是大喵,一个经常因为发量而被质疑技术能力的程序员。",
+			words: [
+				{ text: "大家好,", startMs: 540, endMs: 4_240 },
+				{ text: "这里", startMs: 4_320, endMs: 4_580 },
+				{ text: "是", startMs: 4_580, endMs: 4_710 },
+				{ text: "大", startMs: 4_710, endMs: 4_840 },
+				{ text: "喵,", startMs: 4_840, endMs: 5_000 },
+				{ text: "一个", startMs: 5_150, endMs: 5_640 },
+				{ text: "经常", startMs: 5_640, endMs: 6_080 },
+				{ text: "因为", startMs: 6_160, endMs: 6_600 },
+				{ text: "发", startMs: 6_600, endMs: 6_800 },
+				{ text: "量", startMs: 6_800, endMs: 7_000 },
+				{ text: "而", startMs: 7_000, endMs: 7_180 },
+				{ text: "被", startMs: 7_180, endMs: 7_350 },
+				{ text: "质疑", startMs: 7_360, endMs: 7_720 },
+				{ text: "技术", startMs: 7_720, endMs: 8_080 },
+				{ text: "能力", startMs: 8_080, endMs: 8_380 },
+				{ text: "的", startMs: 8_440, endMs: 8_620 },
+				{ text: "程序", startMs: 8_620, endMs: 8_980 },
+				{ text: "员。", startMs: 8_980, endMs: 9_210 },
+			],
+		},
+	];
+	const result = segmentCuesIntoPhrases(cues, []);
+	expect(result).toHaveLength(3);
+	expect(result.map((cue) => cue.text).join("")).toBe(cues[0].text);
+	for (const cue of result) {
+		const contentChars = cue.text.replace(/[\s\p{P}]/gu, "").length;
+		expect(contentChars).toBeLessThanOrEqual(16);
+		expect(contentChars).toBeGreaterThanOrEqual(6);
+		expect(cue.words?.every((word) => !word.leadingSpace)).toBe(true);
+	}
+	expect(result[0].text).toBe("大家好,这里是大喵,");
+});
+
+it("splits a long punctuation-less Chinese phrase into balanced chunks without tiny orphans", () => {
+	const words = [
+		"今天",
+		"我们",
+		"来",
+		"演示",
+		"一个",
+		"非常",
+		"实用",
+		"的",
+		"本地",
+		"录屏",
+		"字幕",
+		"编辑",
+		"工具",
+	].map((text, index) => ({
+		text,
+		startMs: index * 250,
+		endMs: (index + 1) * 250,
+	}));
+	const result = segmentCuesIntoPhrases(
+		[
+			{
+				id: "long-zh",
+				startMs: 0,
+				endMs: words.length * 250,
+				text: words.map((w) => w.text).join(""),
+				words,
+			},
+		],
+		[],
+	);
+	expect(result.length).toBeGreaterThanOrEqual(2);
+	expect(result.map((cue) => cue.text).join("")).toBe(words.map((w) => w.text).join(""));
+	for (const cue of result) {
+		expect(cue.text.length).toBeLessThanOrEqual(16);
+		expect(cue.text.length).toBeGreaterThanOrEqual(6);
+	}
+});
