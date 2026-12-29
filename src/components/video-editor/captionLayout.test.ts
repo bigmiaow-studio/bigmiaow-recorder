@@ -460,7 +460,7 @@ it("preparing Reveal does not add transcript measurements beyond line layout", (
 	expect(measurements("reveal")).toEqual(measurements("classic"));
 });
 
-it("preserves tight Chinese spacing while defaulting word-less English text joins to spaces", () => {
+it("infers omitted leadingSpace for word streams while preserving explicit spaces in word-less text", () => {
 	const zhWords = flattenCaptionWords([
 		{
 			id: "zh",
@@ -476,13 +476,37 @@ it("preserves tight Chinese spacing while defaulting word-less English text join
 	]);
 	expect(zhWords.map((word) => word.leadingSpace)).toEqual([false, false, false]);
 
-	const enWords = flattenCaptionWords([
+	const enTimedWords = flattenCaptionWords([
 		{
-			id: "en",
+			id: "en-timed",
 			startMs: 0,
 			endMs: 1_000,
 			text: "hello world",
+			words: [
+				{ text: "hello", startMs: 0, endMs: 500 },
+				{ text: "world", startMs: 500, endMs: 1_000 },
+			],
 		},
 	]);
-	expect(enWords.map((word) => word.leadingSpace)).toEqual([false, true]);
+	expect(enTimedWords.map((word) => word.leadingSpace)).toEqual([false, true]);
+
+	const mixedTextOnly = flattenCaptionWords([
+		{
+			id: "mixed",
+			startMs: 0,
+			endMs: 2_000,
+			text: "今天体验 Recordly 2.0",
+		},
+	]);
+	expect(mixedTextOnly.map((word) => word.leadingSpace)).toEqual([false, true, true]);
+
+	const spacedZhTextOnly = flattenCaptionWords([
+		{
+			id: "zh-spaced",
+			startMs: 0,
+			endMs: 1_000,
+			text: "你好 世界",
+		},
+	]);
+	expect(spacedZhTextOnly.map((word) => word.leadingSpace)).toEqual([false, true]);
 });
