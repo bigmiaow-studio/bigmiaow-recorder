@@ -940,6 +940,7 @@ export function CaptionTranscriptList({
 								<button
 									key={lang}
 									type="button"
+									onMouseDown={(event) => event.preventDefault()}
 									onClick={() => {
 										dismissActiveEditor();
 										onCaptionSwitchTrack?.(lang);
@@ -1004,6 +1005,7 @@ export function CaptionTranscriptList({
 							<button
 								type="button"
 								aria-pressed={transcriptMode === "word-cut"}
+								onMouseDown={(event) => event.preventDefault()}
 								onClick={() => {
 									dismissActiveEditor();
 									setTranscriptMode("word-cut");
@@ -1022,6 +1024,7 @@ export function CaptionTranscriptList({
 							<button
 								type="button"
 								aria-pressed={transcriptMode === "text"}
+								onMouseDown={(event) => event.preventDefault()}
 								onClick={() => {
 									dismissActiveEditor();
 									setTranscriptMode("text");
