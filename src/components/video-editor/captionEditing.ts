@@ -309,7 +309,9 @@ export function editCueTextPreservingWords(
 	const existingWords = allowAlignedWords ? normalizeCaptionWords(cue) : [];
 	const alignedWords =
 		allowAlignedWords && existingWords.length > 0
-			? alignEditedTextToWords(existingWords, normalizedText, cue.startMs, cue.endMs)
+			? alignEditedTextToWords(existingWords, normalizedText, cue.startMs, cue.endMs, {
+					requireAnchors: true,
+				})
 			: [];
 	const nextCue: CaptionCue = {
 		id: cue.id,

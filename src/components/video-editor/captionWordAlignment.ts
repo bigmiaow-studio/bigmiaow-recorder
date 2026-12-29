@@ -130,7 +130,9 @@ export function alignEditedTextToWords(
 	newText: string,
 	cueStartMs: number,
 	cueEndMs: number,
+	options?: { requireAnchors?: boolean },
 ): CaptionCueWord[] {
+	const requireAnchors = Boolean(options?.requireAnchors);
 	const tokens = tokenizeCaptionText(newText);
 	if (tokens.length === 0) return [];
 
@@ -144,13 +146,13 @@ export function alignEditedTextToWords(
 	);
 
 	if (validOld.length === 0) {
-		return distributeTokens(tokens, cueStartMs, cueEndMs);
+		return requireAnchors ? [] : distributeTokens(tokens, cueStartMs, cueEndMs);
 	}
 
 	const m = validOld.length;
 	const n = tokens.length;
 	if (m * n > 250_000) {
-		return distributeTokens(tokens, cueStartMs, cueEndMs);
+		return requireAnchors ? [] : distributeTokens(tokens, cueStartMs, cueEndMs);
 	}
 
 	const oldKeys = validOld.map((w) => normalizeMatchKey(w.text));
@@ -247,6 +249,9 @@ export function alignEditedTextToWords(
 
 	const tailOldCount = m - (prevOldEndIdx + 1);
 	const tailNewCount = n - (prevNewIdx + 1);
+	if (requireAnchors && matches.length === 0 && m !== n) {
+		return [];
+	}
 	if (tailOldCount > 0 && tailOldCount === tailNewCount) {
 		for (let k = 0; k < tailNewCount; k += 1) {
 			const oldWord = validOld[prevOldEndIdx + 1 + k];

@@ -797,4 +797,42 @@ describe("resolveCaptionWordRangeCutSelection", () => {
 			}
 		}
 	});
+
+	it("rejects non-finite cut ranges and ignores malformed word timestamps during text cuts", () => {
+		const malformedAsr: CaptionCue = {
+			id: "c-bad-times",
+			source: "asr",
+			startMs: 1_000,
+			endMs: 5_000,
+			text: "one two three four",
+			words: [
+				{ text: "one", startMs: Number.NaN, endMs: 2_000 },
+				{ text: "two", startMs: 2_000, endMs: Number.POSITIVE_INFINITY },
+			],
+		};
+		const sel = resolveCaptionTextCutSelection(malformedAsr, 0, 3);
+		expect(sel.kind).toBe("head");
+		if (sel.kind === "head") {
+			expect(Number.isFinite(sel.cutSourceStartMs)).toBe(true);
+			expect(Number.isFinite(sel.cutSourceEndMs)).toBe(true);
+			expect(sel.remainingWords).toEqual([]);
+		}
+
+		const nanCut = planCaptionVideoCut({
+			clipRegions: [baseClip()],
+			zoomRegions: [],
+			annotationRegions: [],
+			audioRegions: [],
+			sourceAudioTrackSettingsByClip: {},
+			autoCaptions: [malformedAsr],
+			cueId: malformedAsr.id,
+			cutSelection: {
+				kind: "whole",
+				cutSourceStartMs: Number.NaN,
+				cutSourceEndMs: 3_000,
+			},
+			createClipId: () => "clip-2",
+		});
+		expect(nanCut).toEqual({ ok: false, reason: "empty-cut-range" });
+	});
 });
