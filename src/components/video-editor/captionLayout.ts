@@ -94,8 +94,6 @@ function splitCaptionWordsFromText(text: string) {
 					cueWordIndex: words.length,
 					text: word,
 					forcedBreakBefore: lineIndex > 0 && wordIndex === 0,
-					// Tokens from split(/\s+/) came from explicit whitespace in cue.text.
-					...(wordIndex > 0 ? { leadingSpace: true } : {}),
 				});
 			});
 	});
@@ -114,9 +112,7 @@ function splitCaptionWords(cue: CaptionCue) {
 				cueWordIndex,
 				text: word.text.trim(),
 				forcedBreakBefore: false,
-				...(typeof word.leadingSpace === "boolean"
-					? { leadingSpace: word.leadingSpace }
-					: {}),
+				leadingSpace: Boolean(word.leadingSpace),
 				startMs: word.startMs,
 				endMs: word.endMs,
 			}))
@@ -194,8 +190,7 @@ export function flattenCaptionWords(cues: CaptionCue[]) {
 			const leadingSpace =
 				wordIndex === 0
 					? flattened.length > 0 && startsMergedCue
-					: (word.leadingSpace ??
-						needsJoinSpace(sourceWords[wordIndex - 1].text, word.text));
+					: (word.leadingSpace ?? true);
 
 			flattened.push({
 				cueId: cue.id,
@@ -214,23 +209,6 @@ export function flattenCaptionWords(cues: CaptionCue[]) {
 	});
 
 	return flattened;
-}
-
-const UNSPACED_SCRIPT =
-	/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
-
-function boundaryChar(text: string, side: "start" | "end"): string {
-	const chars = Array.from(text.trim());
-	if (chars.length === 0) return "";
-	const ordered = side === "start" ? chars : chars.reverse();
-	return ordered.find((char) => !/[\s\p{P}]/u.test(char)) ?? ordered[0];
-}
-
-function needsJoinSpace(leftText: string, rightText: string): boolean {
-	const leftEdge = boundaryChar(leftText, "end");
-	const rightEdge = boundaryChar(rightText, "start");
-	if (!leftEdge || !rightEdge) return false;
-	return !UNSPACED_SCRIPT.test(leftEdge) && !UNSPACED_SCRIPT.test(rightEdge);
 }
 
 function getCaptionAnimationState(
