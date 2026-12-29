@@ -236,7 +236,7 @@ export function resolveCaptionTextCutSelection(
 	}
 
 	const hasRealWords = hasValidWordTimings(cue.words);
-	const words = normalizeCaptionWords(cue);
+	const words = normalizeCaptionWords(hasRealWords ? cue : { ...cue, words: undefined });
 	if (words.length === 0) {
 		return createWholeCueCutSelection(cue);
 	}
@@ -512,7 +512,14 @@ function makeClipPiece(
 	sourceStartMs: number,
 	sourceEndMs: number,
 ): ClipRegion | null {
-	if (sourceEndMs <= sourceStartMs) return null;
+	if (
+		!Number.isFinite(startMs) ||
+		!Number.isFinite(sourceStartMs) ||
+		!Number.isFinite(sourceEndMs) ||
+		sourceEndMs <= sourceStartMs
+	) {
+		return null;
+	}
 	const speed = safeSpeed(base);
 	const displayDuration = Math.max(1, Math.round((sourceEndMs - sourceStartMs) / speed));
 	return withSourceEnd(
@@ -566,7 +573,7 @@ export function planCaptionVideoCut(params: PlanCaptionVideoCutParams): PlanCapt
 
 	const cutStart = Math.round(cutSelection.cutSourceStartMs);
 	const cutEnd = Math.round(cutSelection.cutSourceEndMs);
-	if (cutEnd <= cutStart) {
+	if (!Number.isFinite(cutStart) || !Number.isFinite(cutEnd) || cutEnd <= cutStart) {
 		return { ok: false, reason: "empty-cut-range" };
 	}
 

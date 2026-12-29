@@ -357,4 +357,44 @@ describe("captionEditing", () => {
 		expect(updated[1].source).toBe("asr");
 		expect(updated[1].words).toBeUndefined();
 	});
+
+	it("drops words instead of synthesizing uniform timestamps on zero-anchor edits or DP overflow", () => {
+		const asrCue: CaptionCue = {
+			id: "cue-asr-rewrite",
+			source: "asr",
+			startMs: 0,
+			endMs: 4_000,
+			text: "hello world",
+			words: [
+				{ text: "hello", startMs: 0, endMs: 1_500 },
+				{ text: "world", startMs: 1_500, endMs: 4_000, leadingSpace: true },
+			],
+		};
+		const rewritten = editCueTextPreservingWords([asrCue], asrCue.id, "one two three four");
+		expect(rewritten[0].source).toBe("asr");
+		expect(rewritten[0].text).toBe("one two three four");
+		expect(rewritten[0].words).toBeUndefined();
+
+		const hugeWords = Array.from({ length: 501 }, (_, i) => ({
+			text: `w${i}`,
+			startMs: i * 10,
+			endMs: i * 10 + 10,
+			...(i > 0 ? { leadingSpace: true } : {}),
+		}));
+		const hugeCue: CaptionCue = {
+			id: "cue-huge",
+			source: "asr",
+			startMs: 0,
+			endMs: 5_010,
+			text: hugeWords.map((w) => w.text).join(" "),
+			words: hugeWords,
+		};
+		const hugeEdited = editCueTextPreservingWords(
+			[hugeCue],
+			hugeCue.id,
+			[...hugeWords.map((w) => w.text), "extra"].join(" "),
+		);
+		expect(hugeEdited[0].source).toBe("asr");
+		expect(hugeEdited[0].words).toBeUndefined();
+	});
 });
