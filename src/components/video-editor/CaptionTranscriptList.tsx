@@ -4,6 +4,7 @@ import {
 	ArrowCounterClockwise,
 	ArrowsMerge,
 	MagicWand,
+	Pen,
 	Plus,
 	Scissors,
 	TranslateIcon,
@@ -17,8 +18,8 @@ import { getCaptionTrackInfo, variants } from "./captionTracks";
 import {
 	type CaptionCutSelection,
 	createWholeCueCutSelection,
-	detectPureTextDeletionCut,
 	resolveCaptionTextCutSelection,
+	resolveCaptionWordRangeCutSelection,
 } from "./captionVideoCut";
 import { type CaptionCue, canCueDriveVideoCut, resolveCaptionCueSource } from "./types";
 
@@ -109,13 +110,15 @@ function getActiveCaptionEditorElement(): HTMLElement | null {
 	return null;
 }
 
+type TranscriptMode = "word-cut" | "text";
+
 interface CueRowProps {
 	cue: CaptionCue;
 	nextCue?: CaptionCue;
 	isSelected: boolean;
 	isPlayingActive: boolean;
 	isOriginalTrack: boolean;
-	linkDeleteToVideo: boolean;
+	transcriptMode: TranscriptMode;
 	currentTimeMs: number;
 	suppressBlurCommitRef: MutableRefObject<boolean>;
 	onDismissActiveEditor: () => void;
@@ -137,7 +140,7 @@ function CueRow({
 	isSelected,
 	isPlayingActive,
 	isOriginalTrack,
-	linkDeleteToVideo,
+	transcriptMode,
 	currentTimeMs,
 	suppressBlurCommitRef,
 	onDismissActiveEditor,
@@ -154,6 +157,11 @@ function CueRow({
 }: CueRowProps) {
 	const [draftText, setDraftText] = useState(cue.text);
 	const [editingText, setEditingText] = useState(false);
+	const [inlineTextOverride, setInlineTextOverride] = useState(false);
+	const [dragRange, setDragRange] = useState<{ startIdx: number; endIdx: number } | null>(null);
+	const dragRef = useRef<{ startIdx: number; endIdx: number } | null>(null);
+	const [shiftAnchor, setShiftAnchor] = useState<number | null>(null);
+	const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 	const [selection, setSelection] = useState<{ start: number; end: number }>({
 		start: 0,
 		end: 0,
@@ -163,8 +171,106 @@ function CueRow({
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const cueSource = resolveCaptionCueSource(cue);
 	const allowVideoCut = canCueDriveVideoCut(cue);
+	const validWords = useMemo(
+		() =>
+			Array.isArray(cue.words) &&
+			cue.words.length > 0 &&
+			cue.words.every(
+				(word) =>
+					Boolean(word && typeof word.text === "string") &&
+					word.text.trim().length > 0 &&
+					Number.isFinite(word.startMs) &&
+					Number.isFinite(word.endMs) &&
+					word.endMs > word.startMs,
+			),
+		[cue.words],
+	);
+	const showWordChips =
+		isSelected &&
+		transcriptMode === "word-cut" &&
+		isOriginalTrack &&
+		allowVideoCut &&
+		validWords &&
+		Boolean(onCutVideo) &&
+		!inlineTextOverride;
 	const cancelTextRef = useRef(false);
 	const cancelTimeRef = useRef(false);
+
+	useEffect(() => {
+		if (!isSelected || transcriptMode !== "word-cut") {
+			setInlineTextOverride(false);
+		}
+	}, [isSelected, transcriptMode]);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: Reset transient chip gesture state whenever cue identity, word list, or chip visibility changes.
+	useEffect(() => {
+		dragRef.current = null;
+		setDragRange(null);
+		setShiftAnchor(null);
+		setHoveredIdx(null);
+	}, [cue.id, cue.words, isSelected, showWordChips]);
+
+	const commitWordRangeCut = useCallback(
+		(startIndex: number, endIndex: number) => {
+			if (!onCutVideo || !allowVideoCut || !isOriginalTrack) return;
+			const resolved = resolveCaptionWordRangeCutSelection(cue, startIndex, endIndex);
+			if (resolved.kind === "unsupported") return;
+			onCutVideo(cue.id, resolved);
+		},
+		[allowVideoCut, cue, isOriginalTrack, onCutVideo],
+	);
+
+	useEffect(() => {
+		if (!dragRange && shiftAnchor === null) return;
+		const handlePointerUp = () => {
+			const active = dragRef.current;
+			if (!active) return;
+			dragRef.current = null;
+			setDragRange(null);
+			commitWordRangeCut(active.startIdx, active.endIdx);
+		};
+		const handlePointerCancel = () => {
+			dragRef.current = null;
+			setDragRange(null);
+		};
+		const handleKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== "Escape") return;
+			dragRef.current = null;
+			setDragRange(null);
+			setShiftAnchor(null);
+		};
+		if (dragRange) {
+			window.addEventListener("pointerup", handlePointerUp);
+			window.addEventListener("pointercancel", handlePointerCancel);
+		}
+		window.addEventListener("keydown", handleKeyDown);
+		return () => {
+			if (dragRange) {
+				window.removeEventListener("pointerup", handlePointerUp);
+				window.removeEventListener("pointercancel", handlePointerCancel);
+			}
+			window.removeEventListener("keydown", handleKeyDown);
+		};
+	}, [commitWordRangeCut, dragRange, shiftAnchor]);
+
+	const previewRange = useMemo<[number, number] | null>(() => {
+		if (dragRange) {
+			return [
+				Math.min(dragRange.startIdx, dragRange.endIdx),
+				Math.max(dragRange.startIdx, dragRange.endIdx),
+			];
+		}
+		if (shiftAnchor !== null && hoveredIdx !== null) {
+			return [Math.min(shiftAnchor, hoveredIdx), Math.max(shiftAnchor, hoveredIdx)];
+		}
+		if (shiftAnchor !== null) {
+			return [shiftAnchor, shiftAnchor];
+		}
+		if (hoveredIdx !== null) {
+			return [hoveredIdx, hoveredIdx];
+		}
+		return null;
+	}, [dragRange, hoveredIdx, shiftAnchor]);
 
 	useEffect(() => {
 		if (!editingText) {
@@ -178,27 +284,16 @@ function CueRow({
 		if (!el) return;
 		el.style.height = "auto";
 		el.style.height = `${el.scrollHeight}px`;
-	}, [draftText, editingText]);
+	}, [draftText, editingText, inlineTextOverride]);
 
 	const commitText = useCallback(() => {
 		if (cancelTextRef.current || suppressBlurCommitRef.current) {
 			cancelTextRef.current = false;
 			setDraftText(cue.text);
 			setEditingText(false);
+			setInlineTextOverride(false);
 			onEditingChange(false);
 			return;
-		}
-		if (linkDeleteToVideo && isOriginalTrack && allowVideoCut && onCutVideo) {
-			const detectedCut = detectPureTextDeletionCut(cue, draftText);
-			if (detectedCut) {
-				const ok = onCutVideo(cue.id, detectedCut);
-				setEditingText(false);
-				onEditingChange(false);
-				if (!ok) {
-					setDraftText(cue.text);
-				}
-				return;
-			}
 		}
 		const normalized = draftText.trim();
 		if (normalized && normalized !== cue.text) {
@@ -207,18 +302,9 @@ function CueRow({
 			setDraftText(cue.text);
 		}
 		setEditingText(false);
+		setInlineTextOverride(false);
 		onEditingChange(false);
-	}, [
-		allowVideoCut,
-		cue,
-		draftText,
-		isOriginalTrack,
-		linkDeleteToVideo,
-		onCutVideo,
-		onEditingChange,
-		onTextEdit,
-		suppressBlurCommitRef,
-	]);
+	}, [cue, draftText, onEditingChange, onTextEdit, suppressBlurCommitRef]);
 
 	const beginTimeEdit = useCallback(
 		(field: "start" | "end") => {
@@ -268,32 +354,31 @@ function CueRow({
 	}, []);
 
 	const cutPreview = useMemo(() => {
-		if (!isOriginalTrack || !allowVideoCut || !editingText) return null;
+		if (!isOriginalTrack || !allowVideoCut || showWordChips || !editingText) return null;
 		const resolved = resolveCaptionTextCutSelection(cue, selection.start, selection.end);
 		return resolved.kind === "head" || resolved.kind === "tail" || resolved.kind === "middle"
 			? resolved
 			: null;
-	}, [allowVideoCut, cue, editingText, isOriginalTrack, selection.end, selection.start]);
-
-	const handleCutClick = useCallback(() => {
-		if (!onCutVideo || !allowVideoCut) return;
-		const deletedCut = isOriginalTrack ? detectPureTextDeletionCut(cue, draftText) : null;
-		const selectionToCut = deletedCut ?? cutPreview ?? createWholeCueCutSelection(cue);
-		onDismissActiveEditor();
-		setEditingText(false);
-		onEditingChange(false);
-		setDraftText(cue.text);
-		onCutVideo(cue.id, selectionToCut);
 	}, [
 		allowVideoCut,
 		cue,
-		cutPreview,
-		draftText,
+		editingText,
 		isOriginalTrack,
-		onCutVideo,
-		onDismissActiveEditor,
-		onEditingChange,
+		selection.end,
+		selection.start,
+		showWordChips,
 	]);
+
+	const handleCutClick = useCallback(() => {
+		if (!onCutVideo || !allowVideoCut) return;
+		const selectionToCut = cutPreview ?? createWholeCueCutSelection(cue);
+		onDismissActiveEditor();
+		setEditingText(false);
+		setInlineTextOverride(false);
+		onEditingChange(false);
+		setDraftText(cue.text);
+		onCutVideo(cue.id, selectionToCut);
+	}, [allowVideoCut, cue, cutPreview, onCutVideo, onDismissActiveEditor, onEditingChange]);
 
 	const canSplit = canSplitCue(cue);
 	const canMerge = Boolean(nextCue && compatibleCaptionTracks(cue, nextCue));
@@ -396,42 +481,151 @@ function CueRow({
 					)}
 				</div>
 
-				{/* Right column: caption text */}
+				{/* Right column: caption text or interactive word chips */}
 				<div className="min-w-0 flex-1">
-					{isSelected || editingText ? (
-						<textarea
-							ref={textareaRef}
-							data-caption-text-editor
-							rows={1}
-							value={draftText}
-							placeholder="输入字幕内容…"
-							autoFocus={cue.text === ""}
-							onFocus={(event) => {
-								onBeginEdit(cue.id);
-								setEditingText(true);
-								onEditingChange(true);
-								updateSelection(event.currentTarget);
-							}}
-							onChange={(event) => {
-								setDraftText(event.target.value);
-								updateSelection(event.currentTarget);
-							}}
-							onSelect={(event) => updateSelection(event.currentTarget)}
-							onMouseUp={(event) => updateSelection(event.currentTarget)}
-							onKeyUp={(event) => updateSelection(event.currentTarget)}
-							onBlur={commitText}
-							onKeyDown={(event) => {
-								if (event.key === "Enter" && !event.shiftKey) {
-									event.preventDefault();
-									event.currentTarget.blur();
-								} else if (event.key === "Escape") {
-									cancelTextRef.current = true;
-									setDraftText(cue.text);
-									event.currentTarget.blur();
-								}
-							}}
-							className="w-full resize-none overflow-hidden rounded bg-transparent px-1 py-0.5 text-[13px] leading-snug text-foreground outline-none ring-1 ring-transparent focus:bg-background/70 focus:ring-accent/60"
-						/>
+					{showWordChips && cue.words ? (
+						<div className="flex flex-col gap-1">
+							<div
+								role="group"
+								aria-label="点词剪视频"
+								className="flex flex-wrap items-baseline gap-x-0.5 gap-y-1 px-0.5 py-0.5 select-none"
+							>
+								{cue.words.map((word, index) => {
+									const inPreview =
+										previewRange !== null &&
+										index >= previewRange[0] &&
+										index <= previewRange[1];
+									return (
+										<button
+											key={`${cue.id}-word-${index}-${word.startMs}`}
+											type="button"
+											data-word-index={index}
+											onPointerDown={(event) => {
+												if (event.button !== 0) return;
+												event.preventDefault();
+												if (shiftAnchor !== null) {
+													const anchor = shiftAnchor;
+													setShiftAnchor(null);
+													commitWordRangeCut(anchor, index);
+													return;
+												}
+												if (event.shiftKey) {
+													setShiftAnchor(index);
+													return;
+												}
+												const range = { startIdx: index, endIdx: index };
+												dragRef.current = range;
+												setDragRange(range);
+											}}
+											onPointerEnter={() => {
+												setHoveredIdx(index);
+												if (dragRef.current) {
+													const next = {
+														startIdx: dragRef.current.startIdx,
+														endIdx: index,
+													};
+													dragRef.current = next;
+													setDragRange(next);
+												}
+											}}
+											onPointerLeave={() => {
+												setHoveredIdx((cur) =>
+													cur === index ? null : cur,
+												);
+											}}
+											onKeyDown={(event) => {
+												if (event.key === "Enter" || event.key === " ") {
+													event.preventDefault();
+													setShiftAnchor(null);
+													commitWordRangeCut(index, index);
+												}
+											}}
+											title={`点击剪掉「${word.text}」(${formatCompactTimecode(word.startMs)}–${formatCompactTimecode(word.endMs)}) · 按住拖扫或 Shift+点击可连续多选`}
+											className={cn(
+												"cursor-pointer rounded-md border px-1 py-0.5 text-[13px] leading-snug transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent",
+												index > 0 && word.leadingSpace && "ml-0.5",
+												inPreview
+													? "border-danger/35 bg-danger/15 text-danger line-through"
+													: "border-transparent bg-foreground/[0.045] text-foreground hover:border-danger/25 hover:bg-danger/10",
+											)}
+										>
+											{word.text}
+										</button>
+									);
+								})}
+							</div>
+							{dragRange && previewRange && (
+								<p className="px-1 text-[10px] text-danger">
+									松手剪掉 {previewRange[1] - previewRange[0] + 1} 个词 (-
+									{(
+										(cue.words[previewRange[1]].endMs -
+											cue.words[previewRange[0]].startMs) /
+										1000
+									).toFixed(2)}
+									s) · Esc 取消
+								</p>
+							)}
+							{!dragRange && shiftAnchor !== null && cue.words[shiftAnchor] && (
+								<p className="flex items-center gap-1.5 px-1 text-[10px] text-muted-foreground">
+									<span>
+										已定起点「{cue.words[shiftAnchor].text}」，点击终点词合剪 ·
+										Esc 取消
+									</span>
+									<button
+										type="button"
+										onClick={() => setShiftAnchor(null)}
+										className="text-foreground underline underline-offset-2"
+									>
+										取消
+									</button>
+								</p>
+							)}
+						</div>
+					) : isSelected || editingText ? (
+						<div className="flex flex-col gap-1">
+							<textarea
+								ref={textareaRef}
+								data-caption-text-editor
+								rows={1}
+								value={draftText}
+								placeholder="输入字幕内容…"
+								autoFocus={cue.text === "" || inlineTextOverride}
+								onFocus={(event) => {
+									onBeginEdit(cue.id);
+									setEditingText(true);
+									onEditingChange(true);
+									updateSelection(event.currentTarget);
+								}}
+								onChange={(event) => {
+									setDraftText(event.target.value);
+									updateSelection(event.currentTarget);
+								}}
+								onSelect={(event) => updateSelection(event.currentTarget)}
+								onMouseUp={(event) => updateSelection(event.currentTarget)}
+								onKeyUp={(event) => updateSelection(event.currentTarget)}
+								onBlur={commitText}
+								onKeyDown={(event) => {
+									if (event.key === "Enter" && !event.shiftKey) {
+										event.preventDefault();
+										event.currentTarget.blur();
+									} else if (event.key === "Escape") {
+										cancelTextRef.current = true;
+										setDraftText(cue.text);
+										event.currentTarget.blur();
+									}
+								}}
+								className="w-full resize-none overflow-hidden rounded bg-transparent px-1 py-0.5 text-[13px] leading-snug text-foreground outline-none ring-1 ring-transparent focus:bg-background/70 focus:ring-accent/60"
+							/>
+							{isSelected &&
+								transcriptMode === "word-cut" &&
+								isOriginalTrack &&
+								allowVideoCut &&
+								!validWords && (
+									<p className="px-1 text-[10px] text-muted-foreground">
+										该句缺少词级时间戳，仅支持整句剪掉视频或编辑文字
+									</p>
+								)}
+						</div>
 					) : (
 						<button
 							type="button"
@@ -449,6 +643,19 @@ function CueRow({
 
 			{isSelected && (
 				<div className="mt-2 flex flex-wrap items-center gap-1 border-t border-border/50 pt-2 pl-[74px]">
+					{showWordChips && (
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							onClick={() => setInlineTextOverride(true)}
+							className="h-7 gap-1 px-2 text-[11px]"
+							title="临时切换为文本框修改这句文字（不会误剪视频）"
+						>
+							<Pen className="size-3" />
+							改文字
+						</Button>
+					)}
 					<Button
 						type="button"
 						variant="ghost"
@@ -517,13 +724,15 @@ function CueRow({
 							}
 						>
 							<Scissors className="size-3" />
-							{allowVideoCut && cutPreview
-								? cutPreview.kind === "head"
-									? "剪掉句头"
-									: cutPreview.kind === "tail"
-										? "剪掉句尾"
-										: "剪掉选中"
-								: "剪掉视频"}
+							{showWordChips
+								? "剪掉整句"
+								: allowVideoCut && cutPreview
+									? cutPreview.kind === "head"
+										? "剪掉句头"
+										: cutPreview.kind === "tail"
+											? "剪掉句尾"
+											: "剪掉选中"
+									: "剪掉视频"}
 						</Button>
 					)}
 				</div>
@@ -554,7 +763,7 @@ export function CaptionTranscriptList({
 	onOpenSettingsTab,
 }: CaptionTranscriptListProps) {
 	const [busyMode, setBusyMode] = useState<"proofread" | "translate" | null>(null);
-	const [linkDeleteToVideo, setLinkDeleteToVideo] = useState(true);
+	const [transcriptMode, setTranscriptMode] = useState<TranscriptMode>("word-cut");
 	const [isEditingRow, setIsEditingRow] = useState(false);
 	const suppressBlurCommitRef = useRef(false);
 	const dismissActiveEditor = useCallback(() => {
@@ -752,21 +961,48 @@ export function CaptionTranscriptList({
 						新增
 					</Button>
 					{onCaptionCutVideo && isOriginalTrack && (
-						<button
-							type="button"
-							aria-pressed={linkDeleteToVideo}
-							onClick={() => setLinkDeleteToVideo((current) => !current)}
-							title="开启后：在原声句子里直接删字并回车/失焦，会自动剪掉对应视频片段（改错字替换不会剪视频）"
-							className={cn(
-								"inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors",
-								linkDeleteToVideo
-									? "border-accent/60 bg-accent/15 text-foreground"
-									: "border-transparent bg-foreground/[0.04] text-muted-foreground hover:text-foreground",
-							)}
+						<div
+							role="group"
+							aria-label="字幕交互模式"
+							className="flex items-center gap-0.5 rounded-lg bg-foreground/[0.04] p-0.5"
 						>
-							<Scissors className="size-3" />
-							删字剪视频
-						</button>
+							<button
+								type="button"
+								aria-pressed={transcriptMode === "word-cut"}
+								onClick={() => {
+									dismissActiveEditor();
+									setTranscriptMode("word-cut");
+								}}
+								title="点字剪辑：选中原声字幕后，点击单个词或按住拖扫 / Shift+点击连续多词即可同步剪掉对应视频"
+								className={cn(
+									"inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-colors",
+									transcriptMode === "word-cut"
+										? "bg-background text-foreground shadow-sm"
+										: "text-muted-foreground hover:text-foreground",
+								)}
+							>
+								<Scissors className="size-3" />
+								点字剪辑
+							</button>
+							<button
+								type="button"
+								aria-pressed={transcriptMode === "text"}
+								onClick={() => {
+									dismissActiveEditor();
+									setTranscriptMode("text");
+								}}
+								title="编辑文字：选中字幕直接进入文本框修改错别字，不会触发剪视频"
+								className={cn(
+									"inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition-colors",
+									transcriptMode === "text"
+										? "bg-background text-foreground shadow-sm"
+										: "text-muted-foreground hover:text-foreground",
+								)}
+							>
+								<Pen className="size-3" />
+								编辑文字
+							</button>
+						</div>
 					)}
 					<Button
 						type="button"
@@ -810,7 +1046,7 @@ export function CaptionTranscriptList({
 							isSelected={cue.id === selectedCaptionId}
 							isPlayingActive={cue.id === activePlayingCueId}
 							isOriginalTrack={isOriginalTrack}
-							linkDeleteToVideo={linkDeleteToVideo}
+							transcriptMode={transcriptMode}
 							currentTimeMs={currentTimeMs}
 							suppressBlurCommitRef={suppressBlurCommitRef}
 							onDismissActiveEditor={dismissActiveEditor}
@@ -831,9 +1067,9 @@ export function CaptionTranscriptList({
 
 			{cues.length > 0 && isOriginalTrack && (
 				<p className="px-1 text-[10px] leading-relaxed text-muted-foreground">
-					提示：已开启「删字剪视频」时，在原声句子里直接删掉字并按 Enter /
-					失焦，会自动剪掉对应视频片段（替换错字不会误剪）；也可拖选文字后点「剪掉句头 /
-					剪掉句尾 / 剪掉选中」；误剪按 ⌘Z / Ctrl+Z 一键撤销。
+					{transcriptMode === "word-cut"
+						? "提示：「点字剪辑」模式下，选中原声字幕后单击某个词即可剪掉对应视频；按住拖扫或 Shift+点击起止词可连续多词合剪（Esc 取消）；点「改文字」或切到「编辑文字」可安心改错别字；误剪按 ⌘Z / Ctrl+Z 一键撤销。"
+						: "提示：「编辑文字」模式下修改字幕不会误剪视频；也可拖选文字后点「剪掉句头 / 剪掉句尾 / 剪掉选中」显式剪辑，误剪按 ⌘Z / Ctrl+Z 一键撤销。"}
 				</p>
 			)}
 		</section>
