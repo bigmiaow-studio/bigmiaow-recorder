@@ -1,5 +1,5 @@
 import type { SourceAudioTrackSettings } from "./audio/audioTypes";
-import { normalizeCaptionWords } from "./captionEditing";
+import { captionWordsToText, normalizeCaptionWords } from "./captionEditing";
 import { retimedAlternates } from "./captionTracks";
 import { packClipSequence, rippleRegionAnchors, rippleRegions } from "./clipSequence";
 import { withSourceEnd } from "./clipSpanChange";
@@ -302,6 +302,112 @@ export function resolveCaptionTextCutSelection(
 		leftWords: split.leftWords,
 		rightText,
 		rightWords: split.rightWords,
+	};
+}
+
+function hasValidWordTimings(words: CaptionCue["words"]): words is CaptionCueWord[] {
+	return (
+		Array.isArray(words) &&
+		words.length > 0 &&
+		words.every(
+			(word) =>
+				Boolean(word && typeof word.text === "string") &&
+				word.text.trim().length > 0 &&
+				Number.isFinite(word.startMs) &&
+				Number.isFinite(word.endMs) &&
+				word.endMs > word.startMs,
+		)
+	);
+}
+
+/**
+ * Resolve a contiguous range of word-chip indices (`[rawStartIndex, rawEndIndex]`)
+ * into a whole, head, tail, or middle cut specification using real word timings.
+ * Never fabricates timestamps for cues without valid word timings.
+ */
+export function resolveCaptionWordRangeCutSelection(
+	cue: CaptionCue,
+	rawStartIndex: number,
+	rawEndIndex: number,
+): CaptionCutSelectionResolution {
+	if (!hasValidWordTimings(cue.words)) {
+		return { kind: "unsupported", reason: "empty" };
+	}
+
+	const words = cue.words;
+	const lo = Math.min(rawStartIndex, rawEndIndex);
+	const hi = Math.max(rawStartIndex, rawEndIndex);
+	if (!Number.isInteger(lo) || !Number.isInteger(hi) || lo < 0 || hi >= words.length) {
+		return { kind: "unsupported", reason: "empty" };
+	}
+
+	if (lo === 0 && hi === words.length - 1) {
+		return createWholeCueCutSelection(cue);
+	}
+
+	if (lo === 0) {
+		const remainingWords = cleanLeadingSpaces(words.slice(hi + 1));
+		const remainingText = captionWordsToText(remainingWords);
+		const cutSourceStartMs = cue.startMs;
+		const cutSourceEndMs = Math.min(
+			cue.endMs - 1,
+			Math.max(cue.startMs + 1, Math.round(words[hi].endMs)),
+		);
+		if (!remainingText || cutSourceEndMs <= cutSourceStartMs) {
+			return { kind: "unsupported", reason: "empty" };
+		}
+		return {
+			kind: "head",
+			cutSourceStartMs,
+			cutSourceEndMs,
+			remainingText,
+			remainingWords,
+		};
+	}
+
+	if (hi === words.length - 1) {
+		const remainingWords = cleanLeadingSpaces(words.slice(0, lo));
+		const remainingText = captionWordsToText(remainingWords);
+		const cutSourceStartMs = Math.max(
+			cue.startMs + 1,
+			Math.min(cue.endMs - 1, Math.round(words[lo].startMs)),
+		);
+		const cutSourceEndMs = cue.endMs;
+		if (!remainingText || cutSourceEndMs <= cutSourceStartMs) {
+			return { kind: "unsupported", reason: "empty" };
+		}
+		return {
+			kind: "tail",
+			cutSourceStartMs,
+			cutSourceEndMs,
+			remainingText,
+			remainingWords,
+		};
+	}
+
+	const leftWords = cleanLeadingSpaces(words.slice(0, lo));
+	const rightWords = cleanLeadingSpaces(words.slice(hi + 1));
+	const leftText = captionWordsToText(leftWords);
+	const rightText = captionWordsToText(rightWords);
+	const cutSourceStartMs = Math.max(
+		cue.startMs + 1,
+		Math.min(cue.endMs - 2, Math.round(words[lo].startMs)),
+	);
+	const cutSourceEndMs = Math.min(
+		cue.endMs - 1,
+		Math.max(cutSourceStartMs + 1, Math.round(words[hi].endMs)),
+	);
+	if (!leftText || !rightText || cutSourceEndMs <= cutSourceStartMs) {
+		return { kind: "unsupported", reason: "empty" };
+	}
+	return {
+		kind: "middle",
+		cutSourceStartMs,
+		cutSourceEndMs,
+		leftText,
+		leftWords,
+		rightText,
+		rightWords,
 	};
 }
 

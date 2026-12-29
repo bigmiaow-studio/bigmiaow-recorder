@@ -4,6 +4,7 @@ import {
 	detectPureTextDeletionCut,
 	planCaptionVideoCut,
 	resolveCaptionTextCutSelection,
+	resolveCaptionWordRangeCutSelection,
 } from "./captionVideoCut";
 import {
 	createEditorHistoryStack,
@@ -496,5 +497,222 @@ describe("planCaptionVideoCut", () => {
 			expect(midRes.autoCaptions[0].source).toBe("asr");
 			expect(midRes.autoCaptions[1].source).toBe("asr");
 		}
+	});
+});
+
+describe("resolveCaptionWordRangeCutSelection", () => {
+	const zhWordsCue: CaptionCue = {
+		id: "zh-words",
+		source: "asr",
+		startMs: 500,
+		endMs: 4_000,
+		text: "大家好这里是大喵",
+		words: [
+			{ text: "大家好", startMs: 500, endMs: 1_500 },
+			{ text: "这里", startMs: 1_500, endMs: 2_200 },
+			{ text: "是", startMs: 2_200, endMs: 2_700 },
+			{ text: "大喵", startMs: 2_700, endMs: 4_000 },
+		],
+	};
+
+	const enWordsCue: CaptionCue = {
+		id: "en-words",
+		source: "asr",
+		startMs: 1_000,
+		endMs: 4_000,
+		text: "um hello big world",
+		words: [
+			{ text: "um", startMs: 1_000, endMs: 1_400 },
+			{ text: "hello", startMs: 1_400, endMs: 2_100, leadingSpace: true },
+			{ text: "big", startMs: 2_100, endMs: 2_900, leadingSpace: true },
+			{ text: "world", startMs: 2_900, endMs: 4_000, leadingSpace: true },
+		],
+	};
+
+	it("handles single-word and multi-word head, tail, middle, and whole ranges (including reversed indices)", () => {
+		expect(resolveCaptionWordRangeCutSelection(zhWordsCue, 0, 3)).toEqual({
+			kind: "whole",
+			cutSourceStartMs: 500,
+			cutSourceEndMs: 4_000,
+		});
+		expect(resolveCaptionWordRangeCutSelection(zhWordsCue, 3, 0)).toEqual({
+			kind: "whole",
+			cutSourceStartMs: 500,
+			cutSourceEndMs: 4_000,
+		});
+
+		const head = resolveCaptionWordRangeCutSelection(zhWordsCue, 0, 1);
+		expect(head).toEqual({
+			kind: "head",
+			cutSourceStartMs: 500,
+			cutSourceEndMs: 2_200,
+			remainingText: "是大喵",
+			remainingWords: [
+				{ text: "是", startMs: 2_200, endMs: 2_700 },
+				{ text: "大喵", startMs: 2_700, endMs: 4_000 },
+			],
+		});
+
+		const tail = resolveCaptionWordRangeCutSelection(zhWordsCue, 3, 2);
+		expect(tail).toEqual({
+			kind: "tail",
+			cutSourceStartMs: 2_200,
+			cutSourceEndMs: 4_000,
+			remainingText: "大家好这里",
+			remainingWords: [
+				{ text: "大家好", startMs: 500, endMs: 1_500 },
+				{ text: "这里", startMs: 1_500, endMs: 2_200 },
+			],
+		});
+
+		const mid = resolveCaptionWordRangeCutSelection(zhWordsCue, 2, 1);
+		expect(mid).toEqual({
+			kind: "middle",
+			cutSourceStartMs: 1_500,
+			cutSourceEndMs: 2_700,
+			leftText: "大家好",
+			leftWords: [{ text: "大家好", startMs: 500, endMs: 1_500 }],
+			rightText: "大喵",
+			rightWords: [{ text: "大喵", startMs: 2_700, endMs: 4_000 }],
+		});
+	});
+
+	it("preserves English leadingSpace cleanly and clears leadingSpace at the new start", () => {
+		const head = resolveCaptionWordRangeCutSelection(enWordsCue, 0, 0);
+		expect(head).toEqual({
+			kind: "head",
+			cutSourceStartMs: 1_000,
+			cutSourceEndMs: 1_400,
+			remainingText: "hello big world",
+			remainingWords: [
+				{ text: "hello", startMs: 1_400, endMs: 2_100 },
+				{ text: "big", startMs: 2_100, endMs: 2_900, leadingSpace: true },
+				{ text: "world", startMs: 2_900, endMs: 4_000, leadingSpace: true },
+			],
+		});
+
+		const mid = resolveCaptionWordRangeCutSelection(enWordsCue, 1, 2);
+		expect(mid).toEqual({
+			kind: "middle",
+			cutSourceStartMs: 1_400,
+			cutSourceEndMs: 2_900,
+			leftText: "um",
+			leftWords: [{ text: "um", startMs: 1_000, endMs: 1_400 }],
+			rightText: "world",
+			rightWords: [{ text: "world", startMs: 2_900, endMs: 4_000 }],
+		});
+	});
+
+	it("rejects missing, empty, invalid, out-of-bounds, and ultra-short cues without fabricating words", () => {
+		expect(
+			resolveCaptionWordRangeCutSelection(
+				{ id: "no-words", source: "asr", startMs: 0, endMs: 2_000, text: "无词时间" },
+				0,
+				0,
+			),
+		).toEqual({ kind: "unsupported", reason: "empty" });
+		expect(resolveCaptionWordRangeCutSelection({ ...zhWordsCue, words: [] }, 0, 0)).toEqual({
+			kind: "unsupported",
+			reason: "empty",
+		});
+		expect(resolveCaptionWordRangeCutSelection(zhWordsCue, -1, 0)).toEqual({
+			kind: "unsupported",
+			reason: "empty",
+		});
+		expect(resolveCaptionWordRangeCutSelection(zhWordsCue, 0, 4)).toEqual({
+			kind: "unsupported",
+			reason: "empty",
+		});
+		expect(resolveCaptionWordRangeCutSelection(zhWordsCue, 0.5, 1)).toEqual({
+			kind: "unsupported",
+			reason: "empty",
+		});
+		expect(
+			resolveCaptionWordRangeCutSelection(
+				{
+					id: "bad-word",
+					source: "asr",
+					startMs: 0,
+					endMs: 1_000,
+					text: "ab",
+					words: [
+						{ text: "a", startMs: 0, endMs: 0 },
+						{ text: "b", startMs: 0, endMs: 1_000 },
+					],
+				},
+				0,
+				0,
+			),
+		).toEqual({ kind: "unsupported", reason: "empty" });
+		expect(
+			resolveCaptionWordRangeCutSelection(
+				{
+					id: "tiny",
+					source: "asr",
+					startMs: 100,
+					endMs: 101,
+					text: "ab",
+					words: [
+						{ text: "a", startMs: 100, endMs: 100.4 },
+						{ text: "b", startMs: 100.4, endMs: 101 },
+					],
+				},
+				0,
+				0,
+			),
+		).toEqual({ kind: "unsupported", reason: "empty" });
+	});
+
+	it("plans a multi-word range cut and restores everything in a single atomic undo", () => {
+		const clipRegions = [baseClip()];
+		const selection = resolveCaptionWordRangeCutSelection(zhWordsCue, 1, 2);
+		expect(selection.kind).toBe("middle");
+		if (selection.kind !== "middle") return;
+
+		let nextId = 2;
+		const result = planCaptionVideoCut({
+			clipRegions,
+			zoomRegions: [],
+			annotationRegions: [],
+			audioRegions: [],
+			sourceAudioTrackSettingsByClip: {},
+			autoCaptions: [zhWordsCue],
+			cueId: zhWordsCue.id,
+			cutSelection: selection,
+			createClipId: () => `clip-${nextId++}`,
+		});
+		expect(result.ok).toBe(true);
+		if (!result.ok) return;
+
+		expect(result.cutDurationMs).toBe(1_200);
+		expect(result.autoCaptions).toHaveLength(2);
+		expect(result.autoCaptions[0].text).toBe("大家好");
+		expect(result.autoCaptions[1].text).toBe("大喵");
+
+		const stack = createEditorHistoryStack();
+		const before: EditorHistorySnapshot = {
+			clipRegions,
+			zoomRegions: [],
+			annotationRegions: [],
+			audioRegions: [],
+			speedRegions: [],
+			autoCaptions: [zhWordsCue],
+			sourceAudioTrackSettingsByClip: {},
+			defaultSourceAudioTrackSettings: {},
+			selectedZoomId: null,
+			selectedClipId: null,
+			selectedAnnotationId: null,
+			selectedAudioId: null,
+		};
+		const after: EditorHistorySnapshot = {
+			...before,
+			clipRegions: result.clipRegions,
+			autoCaptions: result.autoCaptions,
+		};
+		recordEditorHistorySnapshot(stack, before);
+		recordEditorHistorySnapshot(stack, after);
+		const undone = undoEditorHistoryStack(stack, after);
+		expect(undone?.clipRegions).toEqual(clipRegions);
+		expect(undone?.autoCaptions).toEqual([zhWordsCue]);
 	});
 });
